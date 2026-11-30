@@ -81,9 +81,36 @@ def load_baseline(path: str) -> dict[str, Any] | None:
     return data
 
 
-def diff_against_baseline(baseline: dict[str, Any], run: RunResult, path: str) -> dict[str, Any]:
-    """Compare a run to the baseline: flipped cases and cost/latency deltas."""
-    base_cases = baseline.get("cases", {})
+def _scoped_totals(base_cases: dict[str, Any], keys: list[str]) -> tuple[float, float]:
+    """Cost and mean latency of just ``keys`` in the baseline, mirroring the run totals.
+
+    Cost sums the per-case cost (model plus judge); a case stored with unknown cost adds
+    nothing. Mean latency averages the non-errored cases, as the run totals do.
+    """
+    entries = [base_cases[key] for key in keys if isinstance(base_cases.get(key), dict)]
+    cost = sum(float(e.get("cost_usd") or 0.0) for e in entries)
+    latencies = [float(e.get("latency_ms") or 0) for e in entries if e.get("status") != "error"]
+    mean_latency = sum(latencies) / len(latencies) if latencies else 0.0
+    return round(cost, 6), round(mean_latency, 1)
+
+
+def diff_against_baseline(
+    baseline: dict[str, Any], run: RunResult, path: str, pattern: str | None = None
+) -> dict[str, Any]:
+    """Compare a run to the baseline: flipped cases and cost/latency deltas.
+
+    ``pattern`` is the run's ``-k`` filter. A filtered run only ran the cases whose key
+    contains it, so only those baseline cases are in scope: the rest are not reported as
+    removed, and the cost/latency comparison uses the in-scope baseline cases rather than
+    the stored totals for the whole suite set.
+    """
+    all_base_cases = baseline.get("cases", {})
+    if not isinstance(all_base_cases, dict):
+        all_base_cases = {}
+    if pattern:
+        base_cases = {k: v for k, v in all_base_cases.items() if pattern in k}
+    else:
+        base_cases = all_base_cases
     current = {case.key: case for suite in run.suites for case in suite.cases}
 
     regressions, fixed, new = [], [], []
@@ -97,17 +124,23 @@ def diff_against_baseline(baseline: dict[str, Any], run: RunResult, path: str) -
             fixed.append(key)
     removed = [key for key in base_cases if key not in current]
 
-    base_totals = baseline.get("totals", {})
+    if pattern:
+        base_cost, base_latency = _scoped_totals(base_cases, list(base_cases))
+    else:
+        base_totals = baseline.get("totals", {})
+        base_cost = base_totals.get("cost_usd", 0.0)
+        base_latency = base_totals.get("mean_latency_ms", 0.0)
     current_cost = run.totals.cost_usd + run.totals.judge_cost_usd
     current_latency = run.totals.mean_latency_ms
     return {
         "path": path,
+        "filter": pattern or None,
         "regressions": sorted(regressions),
         "fixed": sorted(fixed),
         "new": sorted(new),
         "removed": sorted(removed),
-        "cost_delta_usd": round(current_cost - base_totals.get("cost_usd", 0.0), 6),
-        "mean_latency_delta_ms": round(
-            current_latency - base_totals.get("mean_latency_ms", 0.0), 1
-        ),
+        "baseline_cost_usd": base_cost,
+        "baseline_mean_latency_ms": base_latency,
+        "cost_delta_usd": round(current_cost - base_cost, 6),
+        "mean_latency_delta_ms": round(current_latency - base_latency, 1),
     }

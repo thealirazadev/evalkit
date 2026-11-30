@@ -125,7 +125,8 @@ def _print_baseline_section(
     console: Console, baseline: dict[str, Any], diff: dict[str, Any]
 ) -> None:
     created = str(baseline.get("created_at", ""))[:10]
-    console.print(Text(f"baseline  ({diff['path']}, created {created})", style="bold"))
+    scope = f", -k {diff['filter']}" if diff.get("filter") else ""
+    console.print(Text(f"baseline  ({diff['path']}, created {created}{scope})", style="bold"))
 
     regressions = diff["regressions"]
     line = Text("  regressions: ")
@@ -145,12 +146,14 @@ def _print_baseline_section(
 
     console.print(f"  new: {len(diff['new'])}   removed: {len(diff['removed'])}")
 
+    # The diff names its comparison basis (scoped to -k when filtered); fall back to the
+    # stored totals for a diff built without it.
     base_totals = baseline.get("totals", {})
-    old_cost = base_totals.get("cost_usd", 0.0)
+    old_cost = diff.get("baseline_cost_usd", base_totals.get("cost_usd", 0.0))
     new_cost = old_cost + diff["cost_delta_usd"]
     console.print(f"  cost:  ${old_cost:.4f} -> ${new_cost:.4f}  {_pct(old_cost, new_cost)}")
 
-    old_lat = base_totals.get("mean_latency_ms", 0.0)
+    old_lat = diff.get("baseline_mean_latency_ms", base_totals.get("mean_latency_ms", 0.0))
     new_lat = old_lat + diff["mean_latency_delta_ms"]
     console.print(f"  mean latency:  {old_lat:.0f}ms -> {new_lat:.0f}ms  {_pct(old_lat, new_lat)}")
     console.print()

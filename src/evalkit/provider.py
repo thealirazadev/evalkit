@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import json
 import logging
+import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -23,7 +26,14 @@ logger = logging.getLogger("evalkit")
 CHAT_PATH = "/chat/completions"
 DEFAULT_MAX_ATTEMPTS = 3
 RETRY_BASE_DELAY = 0.5
+# Upper bound on any single wait between attempts. A server may send a Retry-After of an
+# hour; honoring it verbatim would park a worker (and a CI job) for that long.
+MAX_RETRY_DELAY = 30.0
 AUTH_STATUS = frozenset({401, 403})
+# 408 Request Timeout and 429 Too Many Requests are transient by definition; so is any 5xx.
+RETRYABLE_CLIENT_STATUS = frozenset({408, 429})
+# Longest provider error message carried into a case's error reason.
+MAX_DETAIL_CHARS = 200
 AUTH_MESSAGE = "API key missing or invalid. Set EVALKIT_API_KEY."
 
 
@@ -112,21 +122,71 @@ def _parse_tool_calls(raw: object) -> tuple[dict[str, Any], ...]:
     return tuple(calls)
 
 
-def _retry_after(resp: httpx.Response) -> float | None:
+def _retry_after(resp: httpx.Response, now: Callable[[], datetime] | None = None) -> float | None:
+    """Seconds the server asked us to wait, from delta-seconds or an HTTP-date Retry-After."""
     raw = resp.headers.get("Retry-After")
     if raw is None:
         return None
+    raw = raw.strip()
     try:
         return max(0.0, float(raw))
     except ValueError:
+        pass
+    try:
+        when = parsedate_to_datetime(raw)
+    except (TypeError, ValueError, IndexError):
         return None
+    if when.tzinfo is None:  # RFC 9110 dates are GMT; tolerate a missing zone.
+        when = when.replace(tzinfo=UTC)
+    current = now() if now is not None else datetime.now(UTC)
+    return max(0.0, (when - current).total_seconds())
 
 
-def _backoff(attempt: int, retry_after: float | None) -> float:
-    """Delay before the next attempt: honor Retry-After, else exponential backoff."""
+def _backoff(
+    attempt: int, retry_after: float | None, rng: Callable[[], float] = random.random
+) -> float:
+    """Delay before the next attempt, never longer than ``MAX_RETRY_DELAY``.
+
+    A server-provided Retry-After is honored as given (capped). Otherwise the delay is
+    exponential with "equal jitter": half the exponential step is fixed and half is random,
+    so concurrent workers that hit the same 429 do not all retry in the same instant.
+    """
     if retry_after is not None:
-        return retry_after
-    return RETRY_BASE_DELAY * (2 ** (attempt - 1))
+        return min(retry_after, MAX_RETRY_DELAY)
+    step = RETRY_BASE_DELAY * (2 ** (attempt - 1))
+    return min(step / 2 + rng() * step / 2, MAX_RETRY_DELAY)
+
+
+def _error_detail(resp: httpx.Response) -> str:
+    """A short, single-line error message from the provider's error body, or ''.
+
+    Understands the common ``{"error": {"message": ...}}`` shape plus a bare ``error`` or
+    ``message`` string. Never includes request data; auth failures do not reach here.
+    """
+    try:
+        data = resp.json()
+    except ValueError:
+        return ""
+    message: object = None
+    if isinstance(data, dict):
+        error = data.get("error")
+        if isinstance(error, dict):
+            message = error.get("message")
+        elif isinstance(error, str):
+            message = error
+        if message is None:
+            message = data.get("message")
+    if not isinstance(message, str):
+        return ""
+    line = " ".join(message.split())
+    if len(line) > MAX_DETAIL_CHARS:
+        line = line[: MAX_DETAIL_CHARS - 3] + "..."
+    return line
+
+
+def _status_reason(resp: httpx.Response) -> str:
+    detail = _error_detail(resp)
+    return f"{resp.status_code}: {detail}" if detail else str(resp.status_code)
 
 
 def complete_chat(
@@ -137,12 +197,15 @@ def complete_chat(
     *,
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     sleep: Callable[[float], None] = time.sleep,
+    rng: Callable[[], float] = random.random,
 ) -> ProviderResponse:
     """Send one chat-completions request, retrying transient failures.
 
-    401/403 raise ``ProviderError`` and abort the whole run. 429, 5xx, timeouts, and
-    connection errors retry up to ``max_attempts`` with exponential backoff (honoring
-    ``Retry-After``); if still failing, a ``ProviderCallError`` marks just this case.
+    401/403 raise ``ProviderError`` and abort the whole run. 408, 429, 5xx, timeouts, and
+    connection errors retry up to ``max_attempts`` with jittered exponential backoff
+    (honoring ``Retry-After``, capped at ``MAX_RETRY_DELAY``); if still failing, a
+    ``ProviderCallError`` marks just this case. Other 4xx fail the case at once. Either
+    way the reason carries the provider's own error message when it sent one.
     """
     body = {"model": model, "messages": messages, **params}
     reason = "unknown provider error"
@@ -161,17 +224,17 @@ def complete_chat(
             logger.debug("event=request status_code=%d attempt=%d", status, attempt)
             if status in AUTH_STATUS:
                 raise ProviderError(AUTH_MESSAGE)
-            if status == 200:
+            if 200 <= status < 300:
                 latency_ms = int((time.perf_counter() - start) * 1000)
                 return _parse_success(resp, latency_ms)
-            if status == 429 or status >= 500:
-                reason = str(status)
+            if status in RETRYABLE_CLIENT_STATUS or status >= 500:
+                reason = _status_reason(resp)
                 retry_after = _retry_after(resp)
             else:
                 # Non-retryable client error (e.g. 400): fail this case immediately.
-                raise ProviderCallError(str(status))
+                raise ProviderCallError(_status_reason(resp))
 
         if attempt < max_attempts:
-            sleep(_backoff(attempt, retry_after))
+            sleep(_backoff(attempt, retry_after, rng))
 
     raise ProviderCallError(f"{reason} after {max_attempts} attempts")

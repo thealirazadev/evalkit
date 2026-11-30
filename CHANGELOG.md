@@ -16,8 +16,17 @@ feature set on `main`.
 - CI on Linux, macOS, and Windows with Python 3.12 and 3.13; coverage gate at 90 percent.
 - The full manual checklist was run against a real model (Claude Haiku, Sonnet as judge).
 
+### Changed
+
+- The judge prompt is split into a system message (grading instructions and rubric) and a user
+  message holding only the response, fenced by a tag derived from the response's SHA-256. Judge
+  cache entries written before this change miss once and are refetched.
+
 ### Fixed
 
+- Judge prompt injection: a response under test can no longer pose as rubric text or plant a
+  verdict that steers the judge. Replies that contain several disagreeing verdicts, or a
+  non-string `reason`, are treated as unparseable rather than resolved to the first object.
 - Judge cost counts every attempt, including an unparseable verdict that triggered the JSON-only
   retry, and a cached replay reports the same judge cost as the fresh run.
 - `--verbose` no longer prints `error detail: None` for errors that carry no detail.

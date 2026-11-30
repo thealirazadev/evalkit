@@ -237,10 +237,16 @@ Error policy, implemented once in `provider.py`:
   run's cost is marked partial.
 
 Judge calls go through the same client and policy with the judge model, `temperature: 0`, and a
-fixed internal prompt that presents the rubric and the response and demands a JSON verdict
-`{"pass": true|false, "reason": "..."}`. An unparseable verdict is retried once with a
-JSON-only nudge; if still unparseable, the case is an `error` (infrastructure problem), not a
-`fail` (prompt problem).
+fixed internal prompt that demands a JSON verdict `{"pass": true|false, "reason": "..."}`. The
+response under test is treated as untrusted data: the grading instructions and the rubric go in
+the system message, and the response goes alone in the user message, wrapped in a
+`<response-HASH>` tag where `HASH` is derived from the SHA-256 of the response itself. A response
+cannot contain its own digest, so it cannot close the tag early and pass text off as rubric or
+instructions, and the tag is deterministic so judge cache keys stay stable. The verdict parser
+reads every JSON object in the reply (prose and code fences around it are fine); several verdicts
+that disagree, or a non-string `reason`, count as unparseable. An unparseable verdict is retried
+once with a JSON-only nudge; if still unparseable, the case is an `error` (infrastructure
+problem), not a `fail` (prompt problem).
 
 ## Caching
 
@@ -255,8 +261,8 @@ JSON-only nudge; if still unparseable, the case is an `error` (infrastructure pr
   `cached`, still carries its modeled cost (see `docs/decisions.md`), and reuses the stored
   latency for baseline comparison display only.
 - `--no-cache` skips reads but still writes, so the next run benefits from fresh entries.
-- Judge calls are cached with the same mechanism (the judge prompt embeds the response and rubric,
-  so the key changes whenever either does).
+- Judge calls are cached with the same mechanism (the judge system message embeds the rubric and
+  the user message the response, so the key changes whenever either does).
 - Invalidation is purely key-based; there is no TTL. `evalkit cache clear` removes entries, and
   `--older-than <duration>` removes only entries older than that age.
 - The cache stores provider responses in plaintext; `.evalkit/cache/` is gitignored and must stay

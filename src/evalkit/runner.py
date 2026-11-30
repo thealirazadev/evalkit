@@ -64,6 +64,9 @@ class CaseResult:
     failures: list[Failure] = field(default_factory=list)
     error: str | None = None
     response_excerpt: str = ""
+    # False only for an errored case none of whose samples got a model response; such a
+    # case consumed nothing and is left out of the cost-completeness check.
+    responded: bool = True
 
 
 @dataclass
@@ -115,23 +118,41 @@ def _build_messages(system: str | None, prompt: str) -> list[dict[str, str]]:
     return messages
 
 
-def _error_case(suite: Suite, case: Case, model: str, reason: str, judge_cost: float) -> CaseResult:
+def _error_case(
+    suite: Suite, case: Case, model: str, reason: str, samples: list[_Sample]
+) -> CaseResult:
+    """An errored case that still reports what its samples consumed.
+
+    Samples run to completion even when one of them errors, so every sample that obtained
+    a model response was billed. Its tokens and model cost are kept (cost is None when any
+    of them cannot be priced), together with all judge spend, so totals and
+    ``--fail-on-cost`` see the real spend instead of silently dropping it.
+    """
+    responded = [s for s in samples if s.responded]
+    sample_costs = [s.cost_usd for s in responded]
+    cost_usd = sum(c for c in sample_costs if c is not None) if responded else None
+    if any(c is None for c in sample_costs):
+        cost_usd = None
+    fresh = [s.latency_ms for s in responded if not s.cached]
     return CaseResult(
         suite=suite.name,
         name=case.name,
         key=f"{suite.name}/{case.name}",
         model=model,
         status="error",
-        samples=1,
+        samples=case.samples,
         samples_passed=0,
         threshold=case.threshold,
-        latency_ms=0,
+        latency_ms=int(_mean(fresh)),
         cached=False,
-        prompt_tokens=None,
-        completion_tokens=None,
-        cost_usd=None,
-        judge_cost_usd=judge_cost,
+        prompt_tokens=_sum_tokens(s.prompt_tokens for s in responded),
+        completion_tokens=_sum_tokens(s.completion_tokens for s in responded),
+        cost_usd=cost_usd,
+        judge_cost_usd=sum(s.judge_cost for s in samples),
+        judge_model=next((s.judge_model for s in samples if s.judge_model), None),
+        judge_cost_known=all(s.judge_cost_known for s in samples),
         error=reason,
+        responded=bool(responded),
     )
 
 
@@ -145,6 +166,9 @@ def _judge_call(
     sample: int,
 ) -> tuple[object, float | None, bool]:
     """Return (Verdict, cost, cached). Retry once with a JSON-only nudge; then raise JudgeError.
+
+    A provider failure on either attempt also raises ``JudgeError``, carrying the cost of
+    any attempt that already completed so that spend is not dropped.
 
     The judge call is cached with the same mechanism as the case call. The key embeds the
     base (non-retry) judge messages - the system message carries the rubric and the user
@@ -171,7 +195,11 @@ def _judge_call(
     completion_tokens: int | None = 0
     for attempt in range(2):
         messages = build_judge_messages(assertion.rubric or "", response_text, retry=attempt == 1)
-        resp = complete_chat(client, judge_model, messages, JUDGE_PARAMS)
+        try:
+            resp = complete_chat(client, judge_model, messages, JUDGE_PARAMS)
+        except ProviderCallError as exc:
+            spent = case_cost(config.pricing, judge_model, prompt_tokens, completion_tokens)
+            raise JudgeError(spent, exc.reason) from exc
         prompt_tokens = _add_tokens(prompt_tokens, resp.prompt_tokens)
         completion_tokens = _add_tokens(completion_tokens, resp.completion_tokens)
         cost = case_cost(config.pricing, judge_model, prompt_tokens, completion_tokens)
@@ -253,16 +281,7 @@ def _evaluate(
                     judge_cost,
                     judge_cost_known,
                     judge_model,
-                    judge_cached,
-                    "judge: returned an unparseable verdict",
-                )
-            except ProviderCallError as exc:
-                return _Eval(
-                    failures,
-                    judge_cost,
-                    judge_cost_known,
-                    judge_model,
-                    judge_cached,
+                    False,
                     f"judge: {exc.reason}",
                 )
             judge_cached = judge_cached and cached
@@ -281,7 +300,11 @@ def _evaluate(
 
 @dataclass
 class _Sample:
-    """The outcome of one sample of a case."""
+    """The outcome of one sample of a case.
+
+    ``responded`` is True when a model response was obtained (fresh or cached), i.e. when
+    the sample has real token usage and spend even if it later errored in the judge.
+    """
 
     passed: bool
     failures: list[Failure]
@@ -295,6 +318,7 @@ class _Sample:
     judge_model: str | None
     error: str | None
     text: str = ""
+    responded: bool = True
 
 
 def _mean(values: list[int]) -> float:
@@ -346,7 +370,18 @@ def _run_sample(
             resp = complete_chat(client, model, _build_messages(system, prompt), params)
         except ProviderCallError as exc:
             return _Sample(
-                False, [], False, 0, None, None, None, 0.0, True, None, f"provider: {exc.reason}"
+                False,
+                [],
+                False,
+                0,
+                None,
+                None,
+                None,
+                0.0,
+                True,
+                None,
+                f"provider: {exc.reason}",
+                responded=False,
             )
         tool_calls = list(resp.tool_calls)
         text, prompt_tokens, completion_tokens, latency_ms = (
@@ -414,9 +449,9 @@ def run_case(
     ]
 
     error = next((s.error for s in samples if s.error is not None), None)
-    judge_cost = sum(s.judge_cost for s in samples)
     if error is not None:
-        return _error_case(suite, case, model, error, judge_cost)
+        return _error_case(suite, case, model, error, samples)
+    judge_cost = sum(s.judge_cost for s in samples)
 
     passed = sum(s.passed for s in samples)
     status = "pass" if _meets_threshold(passed, case.samples, case.threshold) else "fail"
@@ -453,21 +488,23 @@ def run_case(
 
 def _aggregate(suite_results: list[SuiteResult], config: Config) -> RunTotals:
     cases = [c for sr in suite_results for c in sr.cases]
-    ran = [c for c in cases if c.status != "error"]
+    # Every case that consumed tokens, errored ones included, counts toward cost
+    # completeness: an errored case's spend is real and is part of the totals.
+    billed = [c for c in cases if c.responded]
 
     missing_pricing = sorted(
-        {c.model for c in ran if not has_pricing(config.pricing, c.model)}
+        {c.model for c in billed if not has_pricing(config.pricing, c.model)}
         | {
             c.judge_model
-            for c in ran
+            for c in billed
             if c.judge_model and not has_pricing(config.pricing, c.judge_model)
         }
     )
     missing_usage = any(
-        c.cost_usd is None and has_pricing(config.pricing, c.model) for c in ran
+        c.cost_usd is None and has_pricing(config.pricing, c.model) for c in billed
     ) or any(
         not c.judge_cost_known and c.judge_model and has_pricing(config.pricing, c.judge_model)
-        for c in ran
+        for c in billed
     )
     cost_known = not missing_pricing and not missing_usage
     partial_reason = None

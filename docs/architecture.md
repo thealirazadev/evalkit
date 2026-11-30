@@ -383,6 +383,13 @@ Cost is computed only from this table; there is no price discovery. A model abse
 yields `n/a` cost for its cases, a warning, `cost_known: false` in the JSON report - and exit 2 if
 `--fail-on-cost` was requested, because the budget cannot be enforced honestly.
 
+An errored case still counts what it consumed. Its samples all run, so every sample that obtained
+a model response keeps its tokens and model cost, and every judge attempt keeps its judge cost,
+including an attempt that came before a judge provider failure. Those amounts appear on the case
+in the JSON report and in the run totals, and an unpriced model or judge on such a case marks the
+run's cost partial. A case whose provider calls all failed consumed nothing: its cost is `null`
+and it does not affect whether the run's cost is known.
+
 ## Where state lives
 
 - **In memory:** the resolved `Config`, loaded suites, and the run result tree that all four

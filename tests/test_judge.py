@@ -298,3 +298,93 @@ def test_judge_cache_key_tracks_the_rubric(tmp_path, transport_factory):
     run_suites([load_suite(path, cwd=tmp_path)], _config(), client, cache_root)
     # Case response replays from cache; the judge is called again for the new rubric.
     assert rec.call_count == calls + 1
+
+
+# -- accounting on errored cases ---------------------------------------------
+
+# One case call at the default 10 prompt / 5 completion tokens and the model price above.
+ONE_MODEL_CALL_USD = 10 / 1_000_000 * 3.0 + 5 / 1_000_000 * 15.0
+
+TWO_SAMPLE_SUITE = JUDGE_SUITE.replace("    assert:\n", "    samples: 2\n    assert:\n", 1)
+
+
+def test_an_errored_case_keeps_the_model_spend_of_every_sample(tmp_path, transport_factory):
+    # Sample 1's judge answers; sample 2's judge never returns a parseable verdict.
+    judge_calls = []
+
+    def handler(req, n):
+        body = json.loads(req.content)
+        if body["model"] == "example-judge-1":
+            judge_calls.append(n)
+            if len(judge_calls) == 1:
+                return chat_response('{"pass": true, "reason": "fine"}')
+            return chat_response("not json")
+        return chat_response('{"reply": "hi"}')
+
+    path = tmp_path / "s.yaml"
+    path.write_text(TWO_SAMPLE_SUITE, encoding="utf-8")
+    client, _ = _client(transport_factory, handler)
+    result = run_suites([load_suite(path, cwd=tmp_path)], _config(), client, tmp_path / "c")
+
+    case = result.suites[0].cases[0]
+    assert case.status == "error"
+    assert case.samples == 2
+    # Both model calls were billed and stay on the case and in the totals.
+    assert case.prompt_tokens == 20 and case.completion_tokens == 10
+    assert case.cost_usd == pytest.approx(2 * ONE_MODEL_CALL_USD)
+    assert case.judge_cost_usd == pytest.approx(3 * ONE_JUDGE_ATTEMPT_USD)
+    assert result.totals.cost_usd == pytest.approx(2 * ONE_MODEL_CALL_USD)
+    assert result.totals.prompt_tokens == 20
+    assert result.totals.cost_known is True
+
+
+def test_a_judge_provider_failure_keeps_the_spend_of_the_earlier_attempt(
+    tmp_path, transport_factory
+):
+    judge_calls = []
+
+    def handler(req, n):
+        body = json.loads(req.content)
+        if body["model"] == "example-judge-1":
+            judge_calls.append(n)
+            if len(judge_calls) == 1:
+                return chat_response("not json")  # triggers the JSON-only retry
+            return chat_response(status=503)
+        return chat_response('{"reply": "hi"}')
+
+    client, _ = _client(transport_factory, handler)
+    result = run_suites([_suite(tmp_path)], _config(), client, tmp_path / "cache")
+
+    case = result.suites[0].cases[0]
+    assert case.status == "error"
+    assert case.error == "judge: 503 after 3 attempts"
+    assert case.judge_cost_usd == pytest.approx(ONE_JUDGE_ATTEMPT_USD)
+    assert case.cost_usd == pytest.approx(ONE_MODEL_CALL_USD)
+
+
+def test_a_case_whose_provider_call_failed_consumed_nothing(tmp_path, transport_factory):
+    client, _ = _client(transport_factory, lambda req, n: chat_response(status=503))
+    config = _config()
+    unpriced = Config(**{**config.__dict__, "pricing": {}})
+    result = run_suites([_suite(tmp_path)], unpriced, client, tmp_path / "cache")
+
+    case = result.suites[0].cases[0]
+    assert case.status == "error"
+    assert case.responded is False
+    assert case.cost_usd is None and case.prompt_tokens is None
+    # Nothing was billed, so missing pricing does not make the run's cost partial.
+    assert result.totals.cost_known is True
+    assert result.totals.cost_usd == 0.0
+
+
+def test_an_errored_case_with_unpriced_spend_marks_the_cost_partial(tmp_path, transport_factory):
+    client, _ = _client(transport_factory, _handler("not json at all"))
+    config = _config()
+    no_judge_price = Config(
+        **{**config.__dict__, "pricing": {"example-model-1": PRICING["example-model-1"]}}
+    )
+    result = run_suites([_suite(tmp_path)], no_judge_price, client, tmp_path / "cache")
+
+    assert result.suites[0].cases[0].status == "error"
+    assert result.totals.cost_known is False
+    assert result.totals.partial_reason == "no pricing for example-judge-1"

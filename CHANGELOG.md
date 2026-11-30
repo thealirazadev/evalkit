@@ -31,6 +31,10 @@ feature set on `main`.
 
 - A `Retry-After` of minutes or hours no longer stalls a worker for that long, and concurrent
   workers no longer retry a shared 429 in lockstep.
+- Errored cases keep the tokens and model cost of every sample that got a response, plus all
+  judge spend (including an attempt made before a judge provider failure), so totals and
+  `--fail-on-cost` no longer under-count runs that hit an error. An unpriced model or judge on an
+  errored case now marks the run's cost partial.
 - A 2xx response other than 200 is treated as success instead of a client error.
 - Judge prompt injection: a response under test can no longer pose as rubric text or plant a
   verdict that steers the judge. Replies that contain several disagreeing verdicts, or a

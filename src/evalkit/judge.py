@@ -47,16 +47,22 @@ class Verdict:
     reason: str
 
 
-class JudgeError(Exception):
-    """The judge returned an unparseable verdict after a retry; the case is an error.
+UNPARSEABLE_REASON = "returned an unparseable verdict"
 
-    ``cost`` is what the failed attempts cost (None when it cannot be priced), so the
-    spend is still reported even though there is no verdict.
+
+class JudgeError(Exception):
+    """The judge produced no usable verdict; the case is an error.
+
+    Raised when the verdict is still unparseable after the JSON-only retry, or when a
+    judge call fails at the provider. ``reason`` is the short cause shown on the case.
+    ``cost`` is what the attempts that did complete cost (None when it cannot be priced),
+    so the spend is still reported even though there is no verdict.
     """
 
-    def __init__(self, cost: float | None = 0.0) -> None:
-        super().__init__("judge returned an unparseable verdict")
+    def __init__(self, cost: float | None = 0.0, reason: str = UNPARSEABLE_REASON) -> None:
+        super().__init__(f"judge {reason}")
         self.cost = cost
+        self.reason = reason
 
 
 def response_tag(response: str) -> str:

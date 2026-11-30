@@ -1,5 +1,7 @@
 """End-to-end CLI tests through CliRunner with the provider mocked."""
 
+import json
+
 import pytest
 from click.testing import CliRunner
 from conftest import chat_response
@@ -289,6 +291,30 @@ def test_baseline_store_then_diff_shows_regression(project):
     result = project(["run"])
     assert result.exit_code == 1
     assert "regressions: demo/ok" in result.output
+
+
+OK_AND_OTHER_SUITE = PASSING_SUITE + """
+  - name: other
+    vars: {topic: shipping}
+    assert:
+      - type: contains
+        value: reply
+"""
+
+
+def test_filtered_run_does_not_report_unrun_baseline_cases_as_removed(project):
+    project.write_suite(OK_AND_OTHER_SUITE)
+    assert project(["baseline"]).exit_code == 0
+
+    result = project(["run", "-k", "demo/ok", "--json", "out.json"])
+    assert result.exit_code == 0, result.output
+    assert "-k demo/ok)" in " ".join(result.output.split())  # header names the scope
+    assert "new: 0   removed: 0" in result.output
+    report = json.loads((project.tmp_path / "out.json").read_text(encoding="utf-8"))
+    assert report["baseline"]["removed"] == []
+    assert report["baseline"]["filter"] == "demo/ok"
+    # Same cached case on both sides, so the scoped cost comparison is flat.
+    assert report["baseline"]["cost_delta_usd"] == 0.0
 
 
 def test_baseline_refuses_failing_run(project):

@@ -29,6 +29,10 @@ feature set on `main`.
 
 ### Fixed
 
+- A run filtered with `-k` no longer reports every baseline case outside the filter as removed,
+  and its cost and latency deltas compare against the matching baseline cases rather than the
+  whole stored run. The JSON diff gains `filter`, `baseline_cost_usd`, and
+  `baseline_mean_latency_ms`.
 - A `Retry-After` of minutes or hours no longer stalls a worker for that long, and concurrent
   workers no longer retry a shared 429 in lockstep.
 - Errored cases keep the tokens and model cost of every sample that got a response, plus all

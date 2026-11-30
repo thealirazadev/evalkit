@@ -132,3 +132,60 @@ def test_diff_categories_and_deltas(tmp_path):
     assert diff["fixed"] == []
     assert diff["cost_delta_usd"] == round(0.0280 - 0.0300, 6)
     assert diff["mean_latency_delta_ms"] == 200.0
+
+
+def test_filtered_diff_only_compares_cases_in_scope():
+    baseline = build_snapshot(
+        _run(
+            [
+                _case("refund-a", "pass", cost=0.010, latency=1000),
+                _case("refund-b", "pass", cost=0.020, latency=3000),
+                _case("shipping", "pass", cost=0.500, latency=9000),
+            ],
+            cost=0.530,
+            mean_latency=4333.3,
+        ),
+        _config(),
+    )
+    current = _run(
+        [_case("refund-a", "fail"), _case("refund-b", "pass")], cost=0.033, mean_latency=2500.0
+    )
+    diff = diff_against_baseline(baseline, current, "b.json", pattern="refund")
+
+    assert diff["filter"] == "refund"
+    assert diff["regressions"] == ["demo/refund-a"]
+    # The case the filter excluded did not disappear; it simply was not run.
+    assert diff["removed"] == []
+    assert diff["new"] == []
+    # Deltas compare against the two in-scope baseline cases, not the whole stored run.
+    assert diff["baseline_cost_usd"] == 0.030
+    assert diff["baseline_mean_latency_ms"] == 2000.0
+    assert diff["cost_delta_usd"] == round(0.033 - 0.030, 6)
+    assert diff["mean_latency_delta_ms"] == 500.0
+
+
+def test_filtered_diff_still_reports_in_scope_removals_and_additions():
+    baseline = build_snapshot(
+        _run([_case("refund-old", "pass"), _case("shipping", "pass")]), _config()
+    )
+    current = _run([_case("refund-new", "pass")])
+    diff = diff_against_baseline(baseline, current, "b.json", pattern="refund")
+    assert diff["removed"] == ["demo/refund-old"]
+    assert diff["new"] == ["demo/refund-new"]
+
+
+def test_filtered_diff_tolerates_unknown_case_cost():
+    baseline = build_snapshot(
+        _run([_case("a", "pass", cost=None), _case("b", "pass", cost=0.004)]), _config()
+    )
+    current = _run([_case("a", "pass"), _case("b", "pass")], cost=0.002)
+    diff = diff_against_baseline(baseline, current, "b.json", pattern="demo/")
+    assert diff["baseline_cost_usd"] == 0.004
+
+
+def test_unfiltered_diff_uses_stored_totals():
+    baseline = build_snapshot(_run([_case("a", "pass")], cost=0.25, mean_latency=700.0), _config())
+    diff = diff_against_baseline(baseline, _run([_case("a", "pass")]), "b.json")
+    assert diff["filter"] is None
+    assert diff["baseline_cost_usd"] == 0.25
+    assert diff["baseline_mean_latency_ms"] == 700.0

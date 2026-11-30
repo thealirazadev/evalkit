@@ -150,6 +150,17 @@ def test_no_suites_found_exits_2(project):
     assert "No suite files found" in result.output
 
 
+@pytest.mark.parametrize("command", ["run", "baseline"])
+def test_duplicate_suite_name_exits_2_without_calls(project, command):
+    project.write_suite(PASSING_SUITE, "a.yaml")
+    project.write_suite(PASSING_SUITE.replace("refunds", "shipping"), "b.yaml")
+    result = project([command])
+    assert result.exit_code == 2
+    assert 'Duplicate suite name "demo" in evals/a.yaml and evals/b.yaml' in result.output
+    assert project.state["rec"].call_count == 0
+    assert not (project.tmp_path / ".evalkit" / "baseline.json").exists()
+
+
 def test_second_run_is_cached(project):
     project.write_suite(PASSING_SUITE)
     first = project(["run"])

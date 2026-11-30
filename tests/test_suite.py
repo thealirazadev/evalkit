@@ -5,7 +5,14 @@ from pathlib import Path
 import pytest
 
 from evalkit.errors import SuiteError
-from evalkit.suite import discover_suites, load_suite, referenced_variables, render_template
+from evalkit.suite import (
+    case_key,
+    discover_suites,
+    ensure_unique_keys,
+    load_suite,
+    referenced_variables,
+    render_template,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -341,3 +348,51 @@ cases:
     with pytest.raises(SuiteError) as exc:
         load_suite(_write(tmp_path, text), cwd=tmp_path)
     assert "'extract_fenced' must be a boolean" in exc.value.message
+
+
+def _named_suite(tmp_path, suite_name, case_name, filename):
+    text = f"""
+suite: {suite_name}
+prompt: hi
+cases:
+  - name: {case_name}
+    assert: [{{type: json_valid}}]
+"""
+    return load_suite(_write(tmp_path, text, filename), cwd=tmp_path)
+
+
+def test_case_key_joins_suite_and_case():
+    assert case_key("checkout", "refund") == "checkout/refund"
+
+
+def test_unique_suite_names_are_accepted(tmp_path):
+    ensure_unique_keys(
+        [
+            _named_suite(tmp_path, "alpha", "a", "a.yaml"),
+            _named_suite(tmp_path, "beta", "a", "b.yaml"),
+        ]
+    )
+
+
+def test_duplicate_suite_name_across_files_is_rejected(tmp_path):
+    # Two files declaring the same suite would share suite/case keys, so the
+    # baseline and its diff would silently keep only one of the two cases.
+    suites = [
+        _named_suite(tmp_path, "demo", "a", "a.yaml"),
+        _named_suite(tmp_path, "demo", "b", "b.yaml"),
+    ]
+    with pytest.raises(SuiteError) as exc:
+        ensure_unique_keys(suites)
+    assert exc.value.message == (
+        'Duplicate suite name "demo" in a.yaml and b.yaml; suite names must be unique per run'
+    )
+
+
+def test_slash_in_names_cannot_forge_a_colliding_key(tmp_path):
+    suites = [
+        _named_suite(tmp_path, '"a/b"', "c", "one.yaml"),
+        _named_suite(tmp_path, "a", '"b/c"', "two.yaml"),
+    ]
+    with pytest.raises(SuiteError) as exc:
+        ensure_unique_keys(suites)
+    assert 'Case key "a/b/c" is produced by both one.yaml and two.yaml' in exc.value.message

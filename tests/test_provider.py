@@ -1,13 +1,22 @@
 """Provider HTTP layer: request shape, usage capture, retries, and error mapping."""
 
 import json
+from datetime import UTC, datetime
 
 import httpx
 import pytest
 from conftest import chat_response
 
 from evalkit.errors import ProviderError
-from evalkit.provider import ProviderCallError, build_client, complete_chat
+from evalkit.provider import (
+    MAX_RETRY_DELAY,
+    ProviderCallError,
+    _backoff,
+    _error_detail,
+    _retry_after,
+    build_client,
+    complete_chat,
+)
 
 
 def _client(transport_factory, handler):
@@ -120,3 +129,115 @@ def test_non_retryable_client_error(transport_factory):
         complete_chat(client, "m", [{"role": "user", "content": "hi"}], {}, sleep=lambda s: None)
     assert exc.value.reason == "400"
     assert rec.call_count == 1  # 400 is not retried
+
+
+def test_retry_after_is_capped(transport_factory):
+    delays = []
+
+    def handler(req, n):
+        return httpx.Response(429, headers={"Retry-After": "3600"}) if n < 2 else chat_response()
+
+    client, _ = _client(transport_factory, handler)
+    complete_chat(client, "m", [{"role": "user", "content": "hi"}], {}, sleep=delays.append)
+    assert delays == [MAX_RETRY_DELAY]
+
+
+def test_retry_after_http_date():
+    now = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
+    resp = httpx.Response(503, headers={"Retry-After": "Thu, 01 Jan 2026 12:00:12 GMT"})
+    assert _retry_after(resp, now=lambda: now) == pytest.approx(12.0)
+    # A date in the past means "retry now", never a negative sleep.
+    past = httpx.Response(503, headers={"Retry-After": "Thu, 01 Jan 2026 11:00:00 GMT"})
+    assert _retry_after(past, now=lambda: now) == 0.0
+
+
+@pytest.mark.parametrize("raw", ["soon", "", "Thu, 99 Foo 2026"])
+def test_unparseable_retry_after_falls_back_to_backoff(raw):
+    assert _retry_after(httpx.Response(429, headers={"Retry-After": raw})) is None
+
+
+def test_backoff_is_jittered_and_bounded(monkeypatch):
+    monkeypatch.setattr("evalkit.provider.RETRY_BASE_DELAY", 0.5)
+    # Equal jitter: half the exponential step is fixed, half scales with the random draw.
+    assert _backoff(1, None, rng=lambda: 0.0) == pytest.approx(0.25)
+    assert _backoff(1, None, rng=lambda: 1.0) == pytest.approx(0.5)
+    assert _backoff(3, None, rng=lambda: 0.5) == pytest.approx(1.5)
+    # Never beyond the cap, however many attempts.
+    assert _backoff(20, None, rng=lambda: 1.0) == MAX_RETRY_DELAY
+    # Retry-After is used as given (no jitter) up to the cap.
+    assert _backoff(1, 2.0, rng=lambda: 0.9) == 2.0
+
+
+def test_concurrent_retries_do_not_share_one_delay(transport_factory, monkeypatch):
+    monkeypatch.setattr("evalkit.provider.RETRY_BASE_DELAY", 0.5)
+    draws = iter([0.1, 0.9])
+    delays = []
+
+    def handler(req, n):
+        return httpx.Response(503) if n < 3 else chat_response()
+
+    client, _ = _client(transport_factory, handler)
+    complete_chat(
+        client,
+        "m",
+        [{"role": "user", "content": "hi"}],
+        {},
+        sleep=delays.append,
+        rng=lambda: next(draws),
+    )
+    assert delays == [pytest.approx(0.275), pytest.approx(0.95)]
+
+
+def test_408_is_retried(transport_factory):
+    def handler(req, n):
+        return httpx.Response(408) if n < 2 else chat_response("ok")
+
+    client, rec = _client(transport_factory, handler)
+    resp = complete_chat(client, "m", [{"role": "user", "content": "hi"}], {}, sleep=lambda s: None)
+    assert resp.text == "ok"
+    assert rec.call_count == 2
+
+
+def test_client_error_reason_carries_the_provider_message(transport_factory):
+    body = {"error": {"message": "The model `nope` does not exist.\n", "type": "invalid"}}
+    client, rec = _client(transport_factory, lambda req, n: httpx.Response(404, json=body))
+    with pytest.raises(ProviderCallError) as exc:
+        complete_chat(client, "nope", [{"role": "user", "content": "hi"}], {})
+    assert exc.value.reason == "404: The model `nope` does not exist."
+    assert rec.call_count == 1
+
+
+def test_exhausted_retry_reason_carries_the_provider_message(transport_factory):
+    body = {"error": "Rate limit reached for requests"}
+    client, _ = _client(transport_factory, lambda req, n: httpx.Response(429, json=body))
+    with pytest.raises(ProviderCallError) as exc:
+        complete_chat(client, "m", [{"role": "user", "content": "hi"}], {}, sleep=lambda s: None)
+    assert exc.value.reason == "429: Rate limit reached for requests after 3 attempts"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"message": "bad   request\n\tbody"}, "bad request body"),
+        ({"error": {"message": 5}}, ""),
+        ({"error": {"code": "x"}}, ""),
+        (["not", "a", "dict"], ""),
+        ({"error": {"message": "x" * 500}}, "x" * 197 + "..."),
+    ],
+)
+def test_error_detail_shapes(body, expected):
+    assert _error_detail(httpx.Response(400, json=body)) == expected
+
+
+def test_error_detail_tolerates_non_json_body():
+    assert _error_detail(httpx.Response(502, text="<html>Bad gateway</html>")) == ""
+
+
+def test_any_2xx_is_success(transport_factory):
+    def handler(req, n):
+        return httpx.Response(201, json={"choices": [{"message": {"content": "made"}}]})
+
+    client, rec = _client(transport_factory, handler)
+    resp = complete_chat(client, "m", [{"role": "user", "content": "hi"}], {})
+    assert resp.text == "made"
+    assert rec.call_count == 1

@@ -22,8 +22,16 @@ feature set on `main`.
   message holding only the response, fenced by a tag derived from the response's SHA-256. Judge
   cache entries written before this change miss once and are refetched.
 
+- Provider retries: waits are capped at 30 seconds, `Retry-After` also accepts an HTTP-date,
+  backoff without `Retry-After` is jittered, and 408 is retried like 429. A case's provider error
+  now includes the provider's own error message (for example `404: The model 'x' does not
+  exist.`) rather than only the status code.
+
 ### Fixed
 
+- A `Retry-After` of minutes or hours no longer stalls a worker for that long, and concurrent
+  workers no longer retry a shared 429 in lockstep.
+- A 2xx response other than 200 is treated as success instead of a client error.
 - Judge prompt injection: a response under test can no longer pose as rubric text or plant a
   verdict that steers the judge. Replies that contain several disagreeing verdicts, or a
   non-string `reason`, are treated as unparseable rather than resolved to the first object.

@@ -1,6 +1,7 @@
 """Provider HTTP layer: request shape, usage capture, retries, and error mapping."""
 
 import json
+import logging
 from datetime import UTC, datetime
 
 import httpx
@@ -16,6 +17,7 @@ from evalkit.provider import (
     _retry_after,
     build_client,
     complete_chat,
+    sends_key_in_cleartext,
 )
 
 
@@ -241,3 +243,53 @@ def test_any_2xx_is_success(transport_factory):
     resp = complete_chat(client, "m", [{"role": "user", "content": "hi"}], {})
     assert resp.text == "made"
     assert rec.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("http://api.example.com/v1", True),
+        ("HTTP://api.example.com/v1", True),
+        ("http://10.0.0.5:8000/v1", True),
+        ("https://api.example.com/v1", False),
+        ("http://localhost:11434/v1", False),
+        ("http://models.localhost/v1", False),
+        ("http://127.0.0.1:8000/v1", False),
+        ("http://127.8.9.10/v1", False),
+        ("http://[::1]:8000/v1", False),
+    ],
+)
+def test_sends_key_in_cleartext(url, expected):
+    assert sends_key_in_cleartext(url) is expected
+
+
+@pytest.fixture
+def evalkit_caplog(caplog, monkeypatch):
+    # configure_logging (run by CLI tests) stops propagation; caplog needs it here.
+    monkeypatch.setattr(logging.getLogger("evalkit"), "propagate", True)
+    return caplog
+
+
+def test_plain_http_with_a_key_warns_without_leaking_it(evalkit_caplog):
+    caplog = evalkit_caplog
+    with caplog.at_level(logging.WARNING, logger="evalkit"):
+        build_client("http://api.example.com/v1", "secret-key", 5.0)
+    assert len(caplog.records) == 1
+    message = caplog.records[0].getMessage()
+    assert "plain http to api.example.com" in message
+    assert "secret-key" not in message
+
+
+@pytest.mark.parametrize(
+    ("url", "key"),
+    [
+        ("https://api.example.com/v1", "secret-key"),
+        ("http://localhost:8000/v1", "secret-key"),
+        ("http://api.example.com/v1", None),
+    ],
+)
+def test_no_cleartext_warning_when_safe_or_keyless(evalkit_caplog, url, key):
+    caplog = evalkit_caplog
+    with caplog.at_level(logging.WARNING, logger="evalkit"):
+        build_client(url, key, 5.0)
+    assert caplog.records == []

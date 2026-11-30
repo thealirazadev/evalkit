@@ -229,9 +229,16 @@ Error policy, implemented once in `provider.py`:
 
 - 401/403 - abort the whole run immediately: `API key missing or invalid. Set EVALKIT_API_KEY.`,
   exit 2.
-- 429, 5xx, timeouts, connection errors - retry up to 3 attempts total with exponential backoff
-  (honor `Retry-After` when present). If still failing, the case gets status `error` with the
-  reason; any errored case makes the run exit 2.
+- 408, 429, 5xx, timeouts, connection errors - retry up to 3 attempts total. The wait honors
+  `Retry-After` when present (delta-seconds or an HTTP-date); otherwise it is exponential with
+  equal jitter (half of each step fixed, half random) so concurrent workers that hit the same 429
+  do not retry in lockstep. No single wait exceeds 30 seconds, whatever the server asks for. If
+  still failing, the case gets status `error` with the reason; any errored case makes the run
+  exit 2.
+- Any other 4xx - the case gets status `error` at once, without retrying.
+- Error reasons carry the provider's own message when the error body has one
+  (`{"error": {"message": ...}}`, or a bare `error` / `message` string), collapsed to one line and
+  truncated to 200 characters, e.g. `provider: 404: The model 'x' does not exist.`
 - A 2xx response missing `choices[0].message.content` - case status `error` (malformed response).
 - Missing `usage` - the response still evaluates, but tokens/cost show `n/a` for that case and the
   run's cost is marked partial.

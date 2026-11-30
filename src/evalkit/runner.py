@@ -147,13 +147,15 @@ def _judge_call(
     """Return (Verdict, cost, cached). Retry once with a JSON-only nudge; then raise JudgeError.
 
     The judge call is cached with the same mechanism as the case call. The key embeds the
-    base (non-retry) judge prompt, which already contains the response and rubric, so the
-    key changes whenever either does. Cost covers every attempt, a discarded unparseable one
-    included, and the cache entry stores the summed usage so a cached replay reports the
-    same modeled cost as the fresh run.
+    base (non-retry) judge messages - the system message carries the rubric and the user
+    message the response - so the key changes whenever either does. Cost covers every
+    attempt, a discarded unparseable one included, and the cache entry stores the summed
+    usage so a cached replay reports the same modeled cost as the fresh run.
     """
-    base_content = build_judge_messages(assertion.rubric or "", response_text)[0]["content"]
-    key = cache_key(config.base_url, judge_model, None, base_content, JUDGE_PARAMS, sample)
+    base_system, base_user = (
+        m["content"] for m in build_judge_messages(assertion.rubric or "", response_text)
+    )
+    key = cache_key(config.base_url, judge_model, base_system, base_user, JUDGE_PARAMS, sample)
 
     entry = read_cache(cache_root, key) if config.cache else None
     if entry is not None:

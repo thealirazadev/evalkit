@@ -303,6 +303,12 @@ a future flag permits storing failing baselines), new and removed case keys, and
 latency deltas. The diff never changes the exit code by itself; a regressed case is already a
 failure.
 
+A run filtered with `-k PATTERN` is diffed only against the baseline cases whose key contains
+`PATTERN`: cases the filter excluded are not reported as removed, and the cost and mean-latency
+deltas compare against those in-scope cases' stored values (per-case cost, mean latency of
+non-errored cases) instead of the stored totals for the whole run. The diff records the pattern as
+`filter` and the comparison basis as `baseline_cost_usd` / `baseline_mean_latency_ms`.
+
 ## Reports
 
 Terminal output is specified in `docs/design.md`. The JSON and JUnit file reporters are below;
@@ -321,9 +327,10 @@ Terminal output is specified in `docs/design.md`. The JSON and JUnit file report
              "cost_usd": 0.0123, "judge_cost_usd": 0.0040, "cost_known": true,
              "prompt_tokens": 8412, "completion_tokens": 2306, "cache_hits": 9},
   "baseline": {
-    "path": ".evalkit/baseline.json",
+    "path": ".evalkit/baseline.json", "filter": null,
     "regressions": ["checkout-support/refund-request"],
     "fixed": [], "new": [], "removed": [],
+    "baseline_cost_usd": 0.0177, "baseline_mean_latency_ms": 560,
     "cost_delta_usd": -0.0014, "mean_latency_delta_ms": 280
   },
   "suites": [

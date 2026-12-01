@@ -3,11 +3,20 @@
 The baseline stores only statuses, sample ratios, cost, and latency (no response text),
 so it is safe to commit. ``evalkit run`` loads it when present and reports which cases
 flipped plus cost and latency deltas; the diff never changes the exit code by itself.
+
+For sampled cases (``samples > 1`` on either side) a status flip is weighed against the
+sample sizes behind it. A one-sided Fisher exact test on the pass counts gives the chance
+that a drop (or a rise) at least this large would show up between two runs of an unchanged
+prompt. A regression or fix that is not significant at ``SIGNIFICANCE_LEVEL`` is flagged
+as ``low_confidence``: with three samples, 3/3 -> 1/3 happens by chance one time in five.
+A case that still passes its threshold but whose pass rate fell significantly is listed as
+``degraded``, which a status-only diff would hide.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +26,12 @@ from evalkit.errors import BaselineError, ReportError
 from evalkit.runner import RunResult
 
 BASELINE_VERSION = 1
+
+# Below this one-sided p-value a change in pass rate is treated as real rather than noise.
+SIGNIFICANCE_LEVEL = 0.05
+
+# Only cases with a real outcome have a meaningful pass count to compare.
+_COMPARABLE = frozenset({"pass", "fail"})
 
 
 def _case_cost(cost_usd: float | None, judge_cost_usd: float) -> float | None:
@@ -94,6 +109,101 @@ def _scoped_totals(base_cases: dict[str, Any], keys: list[str]) -> tuple[float, 
     return round(cost, 6), round(mean_latency, 1)
 
 
+def _hypergeom_cdf(k: int, total: int, successes: int, draws: int) -> float:
+    """P(X <= k) for X ~ Hypergeometric(total, successes, draws), computed exactly."""
+    low = max(0, draws - (total - successes))
+    high = min(draws, successes)
+    if k < low:
+        return 0.0
+    if k >= high:
+        return 1.0
+    denom = math.comb(total, draws)
+    numer = sum(
+        math.comb(successes, i) * math.comb(total - successes, draws - i) for i in range(low, k + 1)
+    )
+    return numer / denom
+
+
+def pass_rate_p_value(base_passed: int, base_samples: int, passed: int, samples: int) -> float:
+    """One-sided Fisher exact p-value for the change from the baseline pass count to now.
+
+    When the current pass rate is lower, this is the probability of a drop at least this
+    large if both runs drew from the same pass rate; when it is higher, of a rise at least
+    this large. An unchanged rate returns 1.0.
+    """
+    total = base_samples + samples
+    successes = base_passed + passed
+    if passed * base_samples < base_passed * samples:
+        p = _hypergeom_cdf(passed, total, successes, samples)
+    elif passed * base_samples > base_passed * samples:
+        # P(X >= passed) = 1 - P(X <= passed - 1); computed on the failures to stay exact.
+        p = _hypergeom_cdf(samples - passed, total, total - successes, samples)
+    else:
+        return 1.0
+    return min(1.0, p)
+
+
+def _sample_counts(entry: Any) -> tuple[int, int] | None:
+    """``(samples_passed, samples)`` from a baseline entry, or None when unusable."""
+    if not isinstance(entry, dict) or entry.get("status") not in _COMPARABLE:
+        return None
+    passed, samples = entry.get("samples_passed"), entry.get("samples")
+    if not all(isinstance(v, int) and not isinstance(v, bool) for v in (passed, samples)):
+        return None
+    if samples < 1 or not 0 <= passed <= samples:
+        return None
+    return passed, samples
+
+
+def _pass_rate_changes(base_cases: dict[str, Any], run: RunResult) -> dict[str, Any]:
+    """Pass-rate shifts of sampled cases, with their significance.
+
+    Returns ``pass_rates`` (one entry per sampled case whose pass rate changed, with its
+    p-value), ``degraded`` (still passing, but the rate fell significantly), and
+    ``low_confidence`` (status flipped, but the change is within sampling noise).
+    """
+    entries: list[dict[str, Any]] = []
+    degraded: list[str] = []
+    low_confidence: list[str] = []
+    for suite in run.suites:
+        for case in suite.cases:
+            counts = _sample_counts(base_cases.get(case.key))
+            if counts is None or case.status not in _COMPARABLE:
+                continue
+            base_passed, base_samples = counts
+            if max(base_samples, case.samples) < 2:
+                continue  # one sample per side: no basis for a noise estimate
+            if case.samples_passed * base_samples == base_passed * case.samples:
+                continue
+            p_value = pass_rate_p_value(
+                base_passed, base_samples, case.samples_passed, case.samples
+            )
+            significant = p_value < SIGNIFICANCE_LEVEL
+            entries.append(
+                {
+                    "case": case.key,
+                    "baseline_passed": base_passed,
+                    "baseline_samples": base_samples,
+                    "passed": case.samples_passed,
+                    "samples": case.samples,
+                    "p_value": round(p_value, 4),
+                    "significant": significant,
+                }
+            )
+            base_status = base_cases[case.key]["status"]
+            dropped = case.samples_passed * base_samples < base_passed * case.samples
+            if base_status != case.status and not significant:
+                low_confidence.append(case.key)
+            elif base_status == case.status == "pass" and dropped and significant:
+                degraded.append(case.key)
+    entries.sort(key=lambda e: e["case"])
+    return {
+        "pass_rates": entries,
+        "degraded": sorted(degraded),
+        "low_confidence": sorted(low_confidence),
+    }
+
+
 def diff_against_baseline(
     baseline: dict[str, Any], run: RunResult, path: str, pattern: str | None = None
 ) -> dict[str, Any]:
@@ -143,4 +253,5 @@ def diff_against_baseline(
         "baseline_mean_latency_ms": base_latency,
         "cost_delta_usd": round(current_cost - base_cost, 6),
         "mean_latency_delta_ms": round(current_latency - base_latency, 1),
+        **_pass_rate_changes(base_cases, run),
     }

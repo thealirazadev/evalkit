@@ -79,6 +79,17 @@ because a baseline that records a regression makes the next diff look clean. `--
 stores such a run and exits 0, since recording the baseline is the command's job. A run with an
 errored case is always refused (exit 2), because an error has no honest outcome to record.
 
+Storing the sample ratios is what lets the diff tell a regression from noise. A status flip on a
+sampled case is only as trustworthy as the samples behind it, so the diff runs a one-sided Fisher
+exact test on the pass counts and marks a flip that is not significant at 0.05 as low confidence,
+and lists a case whose pass rate fell significantly while it still clears its threshold as
+degraded. Fisher's test is exact for the small counts these suites use (a few to a few dozen
+samples), where a normal-approximation test would be wrong, and it is a few lines of
+standard-library arithmetic, so no statistics dependency is needed. Single-sample cases are left unscored:
+with one sample per side there is no basis for a noise estimate, and a single-sample case is
+usually a deterministic check where a flip is a real change. The flags are informational and
+never change the exit code; whether a regression fails CI stays a question of status.
+
 ## 10. On-disk formats are versioned
 
 Cache entries and the baseline each carry a `version` field. A cache entry with the wrong version is

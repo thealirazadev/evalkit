@@ -75,6 +75,15 @@ Use `--allow-failures` to store a baseline from a run that has failing cases (a 
 case still refuses). This is how a later fix becomes visible: with a failing case recorded in the
 baseline, a subsequent run that makes it pass lists it under `fixed`.
 
+For sampled cases (`samples` above 1 on either side) the diff also weighs each change in pass rate
+against the samples behind it, using a one-sided Fisher exact test. A regression or fix that could
+plausibly be sampling noise is marked low confidence: with three samples, `3/3 -> 1/3` happens by
+chance one run in five (`p=0.2`), so add samples before trusting it. A case that still passes its
+threshold but whose pass rate fell significantly (`p < 0.05`, for example `20/20 -> 15/20`) is
+listed as `degraded`, which a status-only diff would hide. The JSON diff carries the same data as
+`pass_rates` (counts and p-value per changed case), `low_confidence`, and `degraded`. None of this
+changes the exit code.
+
 ### Cache
 
 ```sh

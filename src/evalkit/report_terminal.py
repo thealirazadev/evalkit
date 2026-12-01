@@ -121,6 +121,24 @@ def _pct(old: float, new: float) -> str:
     return f"({(new - old) / old * 100:+.1f}%)"
 
 
+def _print_rate_details(console: Console, diff: dict[str, Any], keys: list[str]) -> None:
+    """Under a list of flipped cases, show each sampled case's pass counts and p-value."""
+    rates = {e["case"]: e for e in diff.get("pass_rates", [])}
+    low = set(diff.get("low_confidence", []))
+    for key in keys:
+        entry = rates.get(key)
+        if entry is None:
+            continue
+        line = Text(
+            f"    {key}  {entry['baseline_passed']}/{entry['baseline_samples']} -> "
+            f"{entry['passed']}/{entry['samples']}  p={entry['p_value']:.2g}",
+            style="dim",
+        )
+        if key in low:
+            line.append("  low confidence: within sampling noise, add samples to confirm")
+        console.print(line, soft_wrap=True)
+
+
 def _print_baseline_section(
     console: Console, baseline: dict[str, Any], diff: dict[str, Any]
 ) -> None:
@@ -135,6 +153,14 @@ def _print_baseline_section(
     else:
         line.append("none", style="green")
     console.print(line)
+    _print_rate_details(console, diff, regressions)
+    degraded = diff.get("degraded", [])
+    if degraded:
+        degraded_line = Text("  degraded: ")
+        degraded_line.append(", ".join(degraded), style="yellow")
+        degraded_line.append("  (still passing, but the pass rate fell significantly)")
+        console.print(degraded_line, soft_wrap=True)
+        _print_rate_details(console, diff, degraded)
 
     fixed = diff["fixed"]
     fixed_line = Text("  fixed: ")
@@ -143,6 +169,7 @@ def _print_baseline_section(
     else:
         fixed_line.append("none", style="dim")
     console.print(fixed_line)
+    _print_rate_details(console, diff, fixed)
 
     console.print(f"  new: {len(diff['new'])}   removed: {len(diff['removed'])}")
 

@@ -323,13 +323,13 @@ Terminal output is specified in `docs/design.md`. The JSON and JUnit file report
   "duration_ms": 6400,
   "config": {"model": "example-model-1", "judge_model": "example-judge-1",
              "concurrency": 4, "cache": true},
-  "totals": {"cases": 12, "passed": 11, "failed": 1, "errors": 0,
+  "totals": {"cases": 12, "passed": 11, "failed": 1, "errors": 0, "skipped": 0,
              "cost_usd": 0.0123, "judge_cost_usd": 0.0040, "cost_known": true,
              "prompt_tokens": 8412, "completion_tokens": 2306, "cache_hits": 9},
   "baseline": {
     "path": ".evalkit/baseline.json", "filter": null,
     "regressions": ["checkout-support/refund-request"],
-    "fixed": [], "new": [], "removed": [],
+    "fixed": [], "new": [], "removed": [], "skipped": [],
     "baseline_cost_usd": 0.0177, "baseline_mean_latency_ms": 560,
     "cost_delta_usd": -0.0014, "mean_latency_delta_ms": 280
   },

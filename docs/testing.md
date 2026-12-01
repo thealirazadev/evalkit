@@ -17,7 +17,8 @@ Per-module coverage:
 - `test_config.py` - precedence defaults < file < env < flags; missing key detected before any
   call; malformed `evalkit.yaml` → friendly `ConfigError`.
 - `test_suite.py` - the mini-spec: valid example loads; each validation error (bad YAML, unknown
-  assertion type, missing case name, duplicate names, undefined `{{variable}}`, non-scalar var,
+  assertion type, missing case name, duplicate case names, duplicate suite names or colliding
+  `suite/case` keys across files, undefined `{{variable}}`, non-scalar var,
   invalid regex, bad `samples`/`threshold`) raises `SuiteError` with the documented message;
   template rendering including `{{ spaced }}` names and verbatim non-matches.
 - `test_assertions.py` - pass and fail for all seven deterministic types, exact failure-message

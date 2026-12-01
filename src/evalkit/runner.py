@@ -27,7 +27,7 @@ from evalkit.config import DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, Config
 from evalkit.cost import case_cost, has_pricing
 from evalkit.judge import JUDGE_PARAMS, JudgeError, build_judge_messages, parse_verdict
 from evalkit.provider import ProviderCallError, complete_chat
-from evalkit.suite import Assertion, Case, Suite, render_case
+from evalkit.suite import Assertion, Case, Suite, case_key, render_case
 
 logger = logging.getLogger("evalkit")
 
@@ -137,7 +137,7 @@ def _error_case(
     return CaseResult(
         suite=suite.name,
         name=case.name,
-        key=f"{suite.name}/{case.name}",
+        key=case_key(suite.name, case.name),
         model=model,
         status="error",
         samples=case.samples,
@@ -467,7 +467,7 @@ def run_case(
     return CaseResult(
         suite=suite.name,
         name=case.name,
-        key=f"{suite.name}/{case.name}",
+        key=case_key(suite.name, case.name),
         model=model,
         status=status,
         samples=case.samples,

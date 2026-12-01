@@ -59,6 +59,7 @@ def build_report(
             "passed": totals.passed,
             "failed": totals.failed,
             "errors": totals.errors,
+            "skipped": totals.skipped,
             "cost_usd": _round(totals.cost_usd),
             "judge_cost_usd": _round(totals.judge_cost_usd),
             "cost_known": totals.cost_known,

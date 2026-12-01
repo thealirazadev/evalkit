@@ -33,6 +33,8 @@ boundary is what it reads, what it sends, and what it writes to disk.
 `.env`). It is sent only as a Bearer header. It is never logged at any verbosity, never written to
 the cache, the baseline, or any report, and never persisted anywhere. A regression test asserts the
 key is absent from verbose logs and from both report formats.
+If the provider base URL is plain `http` to anything other than a loopback host, evalkit prints a
+warning at startup, because the key would then cross the network unencrypted on every request.
 
 **What leaves the machine.** The rendered prompt (template plus case vars), suite params, and - for
 `judge` assertions - the model's response embedded in the judge prompt. Nothing else: no file

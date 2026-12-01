@@ -375,13 +375,13 @@ provider:
   base_url: https://api.example.com/v1
   model: example-model-1
 judge:
-  model: example-judge-1        # default: provider.model
+  model: example-judge-1        # default: EVALKIT_MODEL, else provider.model
 run:
   concurrency: 4
   timeout_seconds: 60           # per HTTP request
-  cache: true
+  cache: true                   # a YAML boolean; a quoted "false" is rejected
 suites: evals/**/*.yaml         # default suite glob when no paths are given
-pricing:                        # USD per 1M tokens, per model id
+pricing:                        # USD per 1M tokens, per model id; finite and >= 0
   example-model-1: {input: 3.00, output: 15.00}
   example-judge-1: {input: 0.50, output: 1.50}
 ```

@@ -26,7 +26,7 @@ flags, config, or the environment, on a TTY or off it.
 | ----------------- | ------ | ------------------------ | ------------------------------------------------------------------------ |
 | `--config PATH`   | path   | `./evalkit.yaml`         | Config file location. A missing default file is fine if env covers provider settings. |
 | `--model TEXT`    | str    | resolved                 | Case model. Resolution: `--model` > suite `model` > `EVALKIT_MODEL` > config `provider.model`. |
-| `--judge-model TEXT` | str | resolved                 | Judge model. Resolution: `--judge-model` > `EVALKIT_JUDGE_MODEL` > config `judge.model` > config `provider.model`. |
+| `--judge-model TEXT` | str | resolved                 | Judge model. Resolution: `--judge-model` > `EVALKIT_JUDGE_MODEL` > config `judge.model` > `EVALKIT_MODEL` > config `provider.model`. |
 | `--no-cache`      | flag   | off                      | Skip cache reads; fresh calls still overwrite cache entries.             |
 | `--concurrency N` | int    | 4                        | Worker pool size for provider calls. Keep modest; retries handle 429.    |
 | `--json PATH`     | path   | none                     | Write the JSON run report to PATH.                                       |

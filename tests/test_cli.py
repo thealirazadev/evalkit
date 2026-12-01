@@ -1,6 +1,7 @@
 """End-to-end CLI tests through CliRunner with the provider mocked."""
 
 import json
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -156,7 +157,8 @@ def test_duplicate_suite_name_exits_2_without_calls(project, command):
     project.write_suite(PASSING_SUITE.replace("refunds", "shipping"), "b.yaml")
     result = project([command])
     assert result.exit_code == 2
-    assert 'Duplicate suite name "demo" in evals/a.yaml and evals/b.yaml' in result.output
+    a, b = Path("evals", "a.yaml"), Path("evals", "b.yaml")
+    assert f'Duplicate suite name "demo" in {a} and {b}' in result.output
     assert project.state["rec"].call_count == 0
     assert not (project.tmp_path / ".evalkit" / "baseline.json").exists()
 

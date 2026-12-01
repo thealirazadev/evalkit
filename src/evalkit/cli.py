@@ -29,7 +29,7 @@ from evalkit.report_json import write_json_report
 from evalkit.report_junit import write_junit_report
 from evalkit.report_terminal import ProgressLine, print_liveness, render_report
 from evalkit.runner import RunResult, exit_code, run_suites
-from evalkit.suite import Suite, discover_suites, load_suite
+from evalkit.suite import Suite, case_key, discover_suites, ensure_unique_keys, load_suite
 
 logger = logging.getLogger(LOGGER_NAME)
 
@@ -97,14 +97,16 @@ def _resolve_config(
 
 def _load_suites(config: Config, suites: tuple[str, ...], cwd: Path) -> list[Suite]:
     paths = discover_suites(list(suites), config.suites_glob, cwd)
-    return [load_suite(path, cwd=cwd) for path in paths]
+    loaded = [load_suite(path, cwd=cwd) for path in paths]
+    ensure_unique_keys(loaded)
+    return loaded
 
 
 def _filter_suites(loaded: list[Suite], pattern: str) -> list[Suite]:
     """Keep only cases whose ``suite/case`` key contains ``pattern`` (plain substring)."""
     filtered = []
     for suite in loaded:
-        cases = tuple(c for c in suite.cases if pattern in f"{suite.name}/{c.name}")
+        cases = tuple(c for c in suite.cases if pattern in case_key(suite.name, c.name))
         if cases:
             filtered.append(replace(suite, cases=cases))
     if not filtered:

@@ -81,6 +81,39 @@ class Suite:
     cases: tuple[Case, ...]
 
 
+def case_key(suite_name: str, case_name: str) -> str:
+    """The ``suite/case`` key that identifies a case in baselines, reports, and ``-k``."""
+    return f"{suite_name}/{case_name}"
+
+
+def ensure_unique_keys(suites: Sequence[Suite]) -> None:
+    """Reject a suite set where two cases would share a ``suite/case`` key.
+
+    Baselines, the baseline diff, and the reports index cases by that key, so a collision
+    makes one case silently stand in for the other: a regression in one file can be masked
+    by the passing twin in another. Suite names must therefore be unique per run, and a
+    ``/`` inside a name must not let two different suite/case pairs spell the same key.
+    """
+    suite_files: dict[str, str] = {}
+    for suite in suites:
+        first = suite_files.setdefault(suite.name, suite.file)
+        if first != suite.file:
+            raise SuiteError(
+                f'Duplicate suite name "{suite.name}" in {first} and {suite.file}; '
+                "suite names must be unique per run"
+            )
+    owners: dict[str, str] = {}
+    for suite in suites:
+        for case in suite.cases:
+            key = case_key(suite.name, case.name)
+            first = owners.setdefault(key, suite.file)
+            if first != suite.file:
+                raise SuiteError(
+                    f'Case key "{key}" is produced by both {first} and {suite.file}; '
+                    "rename a suite or case so every suite/case key is unique"
+                )
+
+
 def discover_suites(paths: Sequence[str], glob: str, cwd: Path) -> list[Path]:
     """Resolve suite file paths from explicit args or the config glob (deterministic order)."""
     found: list[Path] = []

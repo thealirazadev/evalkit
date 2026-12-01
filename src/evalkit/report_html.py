@@ -20,7 +20,7 @@ from evalkit.runner import CaseResult, RunResult
 
 RESPONSE_EXCERPT_CHARS = 300
 
-_STATUS = {"pass": "pass", "fail": "fail", "error": "error"}
+_STATUS = {"pass": "pass", "fail": "fail", "error": "error", "skipped": "skipped"}
 
 _STYLE = """
 :root { color-scheme: light dark; }
@@ -51,6 +51,7 @@ th { background: #fafafa; color: #6e6e73; font-weight: 600; font-size: 0.8rem;
 td.num { text-align: right; font-variant-numeric: tabular-nums; }
 td.st { font-weight: 700; }
 .st.pass { color: #1a7f37; } .st.fail, .st.error { color: #b3261e; }
+.st.skipped { color: #9a6700; }
 tr.detail td { border-top: none; padding-top: 0; }
 ul.reasons { margin: 0 0 0.35rem; padding-left: 1.1rem; color: #b3261e; }
 pre.excerpt { margin: 0; padding: 0.5rem 0.6rem; background: #f5f5f7; border-radius: 0.4rem;
@@ -84,7 +85,7 @@ def _fmt_latency(ms: int) -> str:
 
 
 def _overall(run: RunResult) -> tuple[str, str]:
-    ok = run.totals.failed == 0 and run.totals.errors == 0
+    ok = run.totals.failed == 0 and run.totals.errors == 0 and run.totals.skipped == 0
     return ("PASS", "pass") if ok else ("FAIL", "fail")
 
 
@@ -109,6 +110,8 @@ def _totals_block(run: RunResult) -> list[str]:
     out.append(f'<span class="{fail_cls}">failed: {t.failed}</span>')
     err_cls = "count fail" if t.errors else "count"
     out.append(f'<span class="{err_cls}">errors: {t.errors}</span>')
+    if t.skipped:
+        out.append(f'<span class="count">skipped: {t.skipped}</span>')
     cost = f"cost: ${t.cost_usd:.4f}"
     if not t.cost_known and t.partial_reason:
         cost += f" (partial: {_safe(t.partial_reason)})"

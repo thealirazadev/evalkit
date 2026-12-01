@@ -8,6 +8,7 @@ default. No interactive prompts exist on any path.
 from __future__ import annotations
 
 import logging
+import math
 import os
 from collections.abc import Callable
 from dataclasses import replace
@@ -21,6 +22,7 @@ from evalkit import __version__
 from evalkit.baseline import diff_against_baseline, load_baseline, write_baseline
 from evalkit.cache import clear_cache, parse_duration
 from evalkit.config import Config, load_config
+from evalkit.cost import unpriced_models
 from evalkit.errors import ConfigError, EvalkitError, SuiteError
 from evalkit.logging_setup import LOGGER_NAME, configure_logging
 from evalkit.provider import build_client
@@ -123,8 +125,26 @@ def _require_provider(config: Config) -> None:
         )
 
 
+def _check_budget(config: Config, loaded: list[Suite], budget: float) -> None:
+    """Refuse a budget that cannot be enforced before any provider call is made.
+
+    A model without a price entry has unknown cost, so the budget could only be judged
+    after the whole run had already spent the money; fail up front instead.
+    """
+    if not math.isfinite(budget) or budget < 0:
+        raise ConfigError(f"Invalid --fail-on-cost {budget}: expected a number >= 0.")
+    unpriced = unpriced_models(loaded, config)
+    if unpriced:
+        raise ConfigError(f"Cannot enforce --fail-on-cost: no pricing for {unpriced[0]}")
+
+
 def _execute(
-    config: Config, loaded: list[Suite], cwd: Path, *, quiet: bool = False
+    config: Config,
+    loaded: list[Suite],
+    cwd: Path,
+    *,
+    quiet: bool = False,
+    budget_usd: float | None = None,
 ) -> tuple[RunResult, Console]:
     console = Console(no_color=config.no_color)
     total = sum(len(s.cases) for s in loaded)
@@ -139,6 +159,7 @@ def _execute(
                 client,
                 cwd / CACHE_SUBDIR,
                 progress=progress.update if show_progress else None,
+                budget_usd=budget_usd,
             )
     finally:
         client.close()
@@ -171,7 +192,9 @@ def _run_impl(
     if pattern:
         loaded = _filter_suites(loaded, pattern)
     _require_provider(config)
-    result, console = _execute(config, loaded, cwd, quiet=quiet)
+    if fail_on_cost is not None:
+        _check_budget(config, loaded, fail_on_cost)
+    result, console = _execute(config, loaded, cwd, quiet=quiet, budget_usd=fail_on_cost)
 
     baseline = load_baseline(baseline_path)
     diff = diff_against_baseline(baseline, result, baseline_path, pattern) if baseline else None
@@ -190,8 +213,11 @@ def _run_impl(
             raise ConfigError(f"Cannot enforce --fail-on-cost: {reason}")
         total = result.totals.cost_usd + result.totals.judge_cost_usd
         if total > fail_on_cost:
+            stopped = result.totals.skipped
+            note = f"; stopped early, {stopped} case(s) not run" if stopped else ""
             _fail(
-                f"Error: Cost budget exceeded: ${_fmt_money(total)} > ${_fmt_money(fail_on_cost)}"
+                f"Error: Cost budget exceeded: ${_fmt_money(total)} > "
+                f"${_fmt_money(fail_on_cost)}{note}"
             )
             code = max(code, 1)
     return code
@@ -254,7 +280,7 @@ def cli() -> None:
     "--fail-on-cost",
     type=float,
     default=None,
-    help="Exit 1 if total run cost (USD, incl. judge) exceeds this budget.",
+    help="Stop and exit 1 once run cost (USD, incl. judge) exceeds this budget.",
 )
 @click.option("--quiet", "-q", is_flag=True, default=False, help="Failures and summary only.")
 @click.option("--verbose", "-v", is_flag=True, default=False, help="Debug logs on stderr.")

@@ -52,12 +52,22 @@ evalkit run evals/support-bot.yaml   # or pass files/directories explicitly
 evalkit run -k refund                # only cases whose suite/case key contains "refund"
 evalkit run --json out.json --junit out.xml
 evalkit run --html report.html       # self-contained HTML summary (open in a browser)
-evalkit run --fail-on-cost 0.50      # exit 1 if the run costs more than $0.50
+evalkit run --fail-on-cost 0.50      # stop and exit 1 once the run costs more than $0.50
 ```
 
 Exit codes (single source of truth for CI): `0` all cases passed; `1` one or more failed or the
 cost budget was exceeded; `2` config/usage/suite/provider error (auth failure, any errored case,
 unenforceable budget, bad flags); `130` Ctrl-C. Precedence: 2 beats 1 beats 0.
+
+`--fail-on-cost` is a spend cap, not only a verdict. Before any call it checks that every model the
+run can bill (each suite's model, plus the judge model when a case has a `judge` assertion) has a
+price entry, and exits `2` without spending anything if one is missing. During the run, once the
+money actually spent at the provider passes the budget, no further case starts: the rest are
+reported as `skipped` (in every report, and as `not run` in the baseline diff rather than as
+regressions) and the run exits `1`. Cases already in flight finish, so the overshoot is at most
+`concurrency - 1` cases. Cache hits spend nothing and never stop the run, but their modeled cost
+still counts toward the final over-budget verdict, so a cached re-run exits the same way as the
+fresh one.
 
 ### Baseline
 

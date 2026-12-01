@@ -20,6 +20,8 @@ import hashlib
 import json
 from dataclasses import dataclass
 
+from evalkit.config import Config
+
 JUDGE_PARAMS: dict[str, object] = {"temperature": 0, "max_tokens": 512}
 
 JUDGE_SYSTEM_PROMPT = (
@@ -37,6 +39,11 @@ JUDGE_SYSTEM_PROMPT = (
 JUDGE_USER_PROMPT = "<{tag}>\n{response}\n</{tag}>\n"
 
 _RETRY_NUDGE = "\nReturn only the JSON object with keys 'pass' (boolean) and 'reason' (string)."
+
+
+def judge_model_for(config: Config) -> str:
+    """The model judge assertions run on: the resolved judge model, else the case default."""
+    return config.judge_model or config.default_model or ""
 
 
 @dataclass

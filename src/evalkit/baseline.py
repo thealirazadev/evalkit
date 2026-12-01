@@ -103,6 +103,10 @@ def diff_against_baseline(
     contains it, so only those baseline cases are in scope: the rest are not reported as
     removed, and the cost/latency comparison uses the in-scope baseline cases rather than
     the stored totals for the whole suite set.
+
+    Cases the run skipped (cut off by the cost budget) have no outcome, so they are listed
+    under ``skipped`` instead of counting as regressions or removals, and they are left out
+    of the cost/latency comparison in the same way as cases outside a ``-k`` filter.
     """
     all_base_cases = baseline.get("cases", {})
     if not isinstance(all_base_cases, dict):
@@ -111,7 +115,9 @@ def diff_against_baseline(
         base_cases = {k: v for k, v in all_base_cases.items() if pattern in k}
     else:
         base_cases = all_base_cases
-    current = {case.key: case for suite in run.suites for case in suite.cases}
+    ran = [case for suite in run.suites for case in suite.cases]
+    skipped = {case.key for case in ran if case.status == "skipped"}
+    current = {case.key: case for case in ran if case.key not in skipped}
 
     regressions, fixed, new = [], [], []
     for key, case in current.items():
@@ -122,10 +128,11 @@ def diff_against_baseline(
             regressions.append(key)
         elif base.get("status") != "pass" and case.status == "pass":
             fixed.append(key)
-    removed = [key for key in base_cases if key not in current]
+    removed = [key for key in base_cases if key not in current and key not in skipped]
 
-    if pattern:
-        base_cost, base_latency = _scoped_totals(base_cases, list(base_cases))
+    if pattern or skipped:
+        in_scope = [key for key in base_cases if key not in skipped]
+        base_cost, base_latency = _scoped_totals(base_cases, in_scope)
     else:
         base_totals = baseline.get("totals", {})
         base_cost = base_totals.get("cost_usd", 0.0)
@@ -139,6 +146,7 @@ def diff_against_baseline(
         "fixed": sorted(fixed),
         "new": sorted(new),
         "removed": sorted(removed),
+        "skipped": sorted(skipped),
         "baseline_cost_usd": base_cost,
         "baseline_mean_latency_ms": base_latency,
         "cost_delta_usd": round(current_cost - base_cost, 6),

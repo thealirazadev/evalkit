@@ -52,6 +52,17 @@ is never hidden by surrounding passes. `--fail-on-cost` follows the same logic: 
 model has no price entry, the budget cannot be enforced honestly, so the run exits 2 instead of
 guessing. An exceeded budget raises the exit code to at least 1 but never lowers an existing 2.
 
+The budget was first judged only after the run, so `--fail-on-cost 0.50` on a runaway suite could
+spend the whole suite's cost before saying no, and a missing price entry was only discovered after
+the money was gone. It is now a cap: pricing is checked for every model the run can bill before
+the first call, and workers stop starting cases once fresh spend passes the budget. The check sits
+in the worker, right before a case starts, rather than in the loop that collects results, so a
+worker cannot pick up the next case in the gap between one case finishing and the collector
+noticing. Cases cut off this way are `skipped`, which exits 1: the run did not show they pass.
+Only fresh spend stops the run, because a cache hit costs nothing and stopping on it would throw
+away free results; the final verdict still uses modeled cost so that it does not depend on cache
+state (decision 3).
+
 ## 7. Validate everything before the first network call
 
 Suite and config files are user input. They are parsed with `yaml.safe_load`, and every structural

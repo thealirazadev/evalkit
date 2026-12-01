@@ -6,14 +6,23 @@ and their results are reassembled in suite-file order. Within a case, its ``samp
 and evaluates its assertions (deterministic plus judge). The case passes when
 ``passed / samples >= threshold``; cost sums over samples and latency is the mean of fresh
 (non-cached) samples.
+
+With a cost budget, each worker adds a case's fresh spend to a shared tally as the case
+finishes, and checks the tally before starting the next one. Once that spend exceeds the
+budget, cases that have not started yet are reported as ``skipped`` without any provider
+call; cases already in flight finish and are billed, so the overshoot is bounded by the
+other cases in flight (at most ``concurrency - 1``). A case served wholly from the cache
+spent nothing and does not count toward the stop, though its modeled cost still counts in
+the run totals that the budget verdict is judged on.
 """
 
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,7 +34,13 @@ from evalkit.assertions import evaluate_assertion
 from evalkit.cache import CacheEntry, cache_key, read_cache, write_cache
 from evalkit.config import DEFAULT_MAX_TOKENS, DEFAULT_TEMPERATURE, Config
 from evalkit.cost import case_cost, has_pricing
-from evalkit.judge import JUDGE_PARAMS, JudgeError, build_judge_messages, parse_verdict
+from evalkit.judge import (
+    JUDGE_PARAMS,
+    JudgeError,
+    build_judge_messages,
+    judge_model_for,
+    parse_verdict,
+)
 from evalkit.provider import ProviderCallError, complete_chat
 from evalkit.suite import Assertion, Case, Suite, case_key, render_case
 
@@ -49,7 +64,7 @@ class CaseResult:
     name: str
     key: str
     model: str
-    status: str  # "pass" | "fail" | "error"
+    status: str  # "pass" | "fail" | "error" | "skipped"
     samples: int
     samples_passed: int
     threshold: float
@@ -90,6 +105,8 @@ class RunTotals:
     completion_tokens: int
     cache_hits: int
     mean_latency_ms: float
+    # Cases never started because the run's fresh spend went over its cost budget.
+    skipped: int = 0
 
 
 @dataclass
@@ -116,6 +133,87 @@ def _build_messages(system: str | None, prompt: str) -> list[dict[str, str]]:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
     return messages
+
+
+SKIPPED_REASON = "not run: cost budget exceeded"
+
+
+def _skipped_case(suite: Suite, case: Case, config: Config) -> CaseResult:
+    """A case never started because the run's fresh spend passed the budget."""
+    return CaseResult(
+        suite=suite.name,
+        name=case.name,
+        key=f"{suite.name}/{case.name}",
+        model=config.model_for(suite.model) or "",
+        status="skipped",
+        samples=case.samples,
+        samples_passed=0,
+        threshold=case.threshold,
+        latency_ms=0,
+        cached=False,
+        prompt_tokens=None,
+        completion_tokens=None,
+        cost_usd=None,
+        judge_cost_usd=0.0,
+        error=SKIPPED_REASON,
+        responded=False,
+    )
+
+
+def _fresh_spend(case: CaseResult) -> float:
+    """Money a finished case actually spent at the provider (model plus judge).
+
+    A case answered wholly from the cache spent nothing. A partly cached case is charged
+    its full modeled cost, erring toward stopping early. Unknown model cost counts as zero.
+    """
+    if case.cached:
+        return 0.0
+    return (case.cost_usd or 0.0) + case.judge_cost_usd
+
+
+class _Budget:
+    """A run-wide spend tally shared by the workers; a None limit never stops the run."""
+
+    def __init__(self, limit_usd: float | None) -> None:
+        self.limit_usd = limit_usd
+        self.spent_usd = 0.0
+        self._lock = threading.Lock()
+
+    def exceeded(self) -> bool:
+        with self._lock:
+            return self.limit_usd is not None and self.spent_usd > self.limit_usd
+
+    def charge(self, amount_usd: float) -> None:
+        with self._lock:
+            before = self.spent_usd
+            self.spent_usd += amount_usd
+            limit = self.limit_usd
+            if limit is not None and before <= limit < self.spent_usd:
+                logger.debug(
+                    "event=budget spent_usd=%.6f budget_usd=%.6f action=stop",
+                    self.spent_usd,
+                    limit,
+                )
+
+
+def _run_within_budget(
+    suite: Suite,
+    case: Case,
+    config: Config,
+    client: httpx.Client,
+    cache_root: Path,
+    budget: _Budget,
+) -> CaseResult:
+    """Run a case unless the budget is already spent, then charge what it cost.
+
+    The check happens in the worker, right before the case would make its first call,
+    so no case starts once an earlier one has pushed spend over the budget.
+    """
+    if budget.exceeded():
+        return _skipped_case(suite, case, config)
+    result = run_case(suite, case, config, client, cache_root)
+    budget.charge(_fresh_spend(result))
+    return result
 
 
 def _error_case(
@@ -266,7 +364,7 @@ def _evaluate(
     label = sample + 1
     for assertion in case.assertions:
         if assertion.type == "judge":
-            judge_model = config.judge_model or config.default_model or ""
+            judge_model = judge_model_for(config)
             try:
                 verdict, cost, cached = _judge_call(
                     assertion, text, judge_model, config, client, cache_root, sample
@@ -513,7 +611,7 @@ def _aggregate(suite_results: list[SuiteResult], config: Config) -> RunTotals:
     elif missing_usage:
         partial_reason = "missing token usage"
 
-    latencies = [c.latency_ms for c in cases if c.status != "error"]
+    latencies = [c.latency_ms for c in cases if c.status not in ("error", "skipped")]
     return RunTotals(
         cases=len(cases),
         passed=sum(c.status == "pass" for c in cases),
@@ -527,14 +625,19 @@ def _aggregate(suite_results: list[SuiteResult], config: Config) -> RunTotals:
         completion_tokens=sum(c.completion_tokens or 0 for c in cases),
         cache_hits=sum(c.cached for c in cases),
         mean_latency_ms=(sum(latencies) / len(latencies)) if latencies else 0.0,
+        skipped=sum(c.status == "skipped" for c in cases),
     )
 
 
 def exit_code(run: RunResult) -> int:
-    """Map run outcomes to an exit code. Precedence: 2 (errors) beats 1 (failures) beats 0."""
+    """Map run outcomes to an exit code. Precedence: 2 (errors) beats 1 (failures) beats 0.
+
+    Skipped cases count as 1: they were cut off by the cost budget, so the run did not
+    show that they pass.
+    """
     if run.totals.errors:
         return 2
-    if run.totals.failed:
+    if run.totals.failed or run.totals.skipped:
         return 1
     return 0
 
@@ -545,8 +648,13 @@ def run_suites(
     client: httpx.Client,
     cache_root: Path,
     progress: Callable[[int, str], None] | None = None,
+    budget_usd: float | None = None,
 ) -> RunResult:
-    """Run all cases through a bounded worker pool; results render in suite-file order."""
+    """Run all cases through a bounded worker pool; results render in suite-file order.
+
+    With ``budget_usd`` set, the run stops dispatching once the spend of finished cases
+    exceeds it: cases not yet started are reported as ``skipped`` and make no calls.
+    """
     start = time.perf_counter()
     started_at = _now_iso()
 
@@ -558,8 +666,12 @@ def run_suites(
     results: dict[tuple[int, int], CaseResult] = {}
     executor = ThreadPoolExecutor(max_workers=max(1, config.concurrency))
     try:
-        futures = {
-            executor.submit(run_case, suite, case, config, client, cache_root): (si, ci)
+        budget = _Budget(budget_usd)
+        futures: dict[Future[CaseResult], tuple[int, int]] = {
+            executor.submit(_run_within_budget, suite, case, config, client, cache_root, budget): (
+                si,
+                ci,
+            )
             for si, ci, suite, case in tasks
         }
         done = 0

@@ -52,6 +52,8 @@ def _add_case(parent: ET.Element, suite_name: str, case: CaseResult) -> None:
         reason = _xml_safe(case.error or "error")
         error = ET.SubElement(testcase, "error", {"message": reason})
         error.text = reason
+    elif case.status == "skipped":
+        ET.SubElement(testcase, "skipped", {"message": _xml_safe(case.error or "skipped")})
 
 
 def build_junit(run: RunResult) -> ET.Element:
@@ -63,12 +65,14 @@ def build_junit(run: RunResult) -> ET.Element:
             "tests": str(totals.cases),
             "failures": str(totals.failed),
             "errors": str(totals.errors),
+            "skipped": str(totals.skipped),
             "time": _seconds(run.duration_ms),
         },
     )
     for suite in run.suites:
         failures = sum(c.status == "fail" for c in suite.cases)
         errors = sum(c.status == "error" for c in suite.cases)
+        skipped = sum(c.status == "skipped" for c in suite.cases)
         suite_time = sum(c.latency_ms for c in suite.cases)
         testsuite = ET.SubElement(
             root,
@@ -78,6 +82,7 @@ def build_junit(run: RunResult) -> ET.Element:
                 "tests": str(len(suite.cases)),
                 "failures": str(failures),
                 "errors": str(errors),
+                "skipped": str(skipped),
                 "time": _seconds(suite_time),
             },
         )

@@ -7,6 +7,10 @@ yields ``None`` cost, which surfaces as ``n/a`` and marks the run's cost as part
 
 from __future__ import annotations
 
+from evalkit.config import Config
+from evalkit.judge import judge_model_for
+from evalkit.suite import Suite
+
 TOKENS_PER_UNIT = 1_000_000
 
 
@@ -29,3 +33,16 @@ def case_cost(
         prompt_tokens / TOKENS_PER_UNIT * entry["input"]
         + completion_tokens / TOKENS_PER_UNIT * entry["output"]
     )
+
+
+def unpriced_models(suites: list[Suite], config: Config) -> list[str]:
+    """Models a run of ``suites`` may bill that have no price entry, sorted.
+
+    Covers each suite's resolved case model, plus the judge model when any case carries a
+    judge assertion. Lets a cost budget be refused before any money is spent on a run
+    whose cost could never be known.
+    """
+    models = {config.model_for(suite.model) or "" for suite in suites}
+    if any(a.type == "judge" for suite in suites for case in suite.cases for a in case.assertions):
+        models.add(judge_model_for(config))
+    return sorted(m for m in models if not has_pricing(config.pricing, m))

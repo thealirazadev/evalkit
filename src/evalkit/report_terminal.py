@@ -20,6 +20,7 @@ _STATUS = {
     "pass": ("pass", "green"),
     "fail": ("FAIL", "red"),
     "error": ("ERROR", "red"),
+    "skipped": ("skip", "yellow"),
 }
 
 
@@ -44,9 +45,9 @@ def _case_line(case: CaseResult, name_width: int, ratio_width: int) -> Text:
     line.append(f"{label:<5}", style=style)
     line.append(" ")
     line.append(f"{case.name:<{name_width}}")
-    if case.status == "error":
+    if case.status in ("error", "skipped"):
         line.append("  ")
-        line.append(case.error or "error", style="red")
+        line.append(case.error or case.status, style=style)
         return line
     if ratio_width:
         line.append("  ")
@@ -144,7 +145,8 @@ def _print_baseline_section(
         fixed_line.append("none", style="dim")
     console.print(fixed_line)
 
-    console.print(f"  new: {len(diff['new'])}   removed: {len(diff['removed'])}")
+    not_run = f"   not run: {len(diff['skipped'])}" if diff.get("skipped") else ""
+    console.print(f"  new: {len(diff['new'])}   removed: {len(diff['removed'])}{not_run}")
 
     # The diff names its comparison basis (scoped to -k when filtered); fall back to the
     # stored totals for a diff built without it.
@@ -190,6 +192,9 @@ def render_report(
     counts.append(str(totals.failed), style="red" if totals.failed else None)
     counts.append("   errors: ")
     counts.append(str(totals.errors), style="red" if totals.errors else None)
+    if totals.skipped:
+        counts.append("   skipped: ")
+        counts.append(str(totals.skipped), style="yellow")
     console.print(counts)
 
     cost_part = f"cost: ${totals.cost_usd:.4f}"

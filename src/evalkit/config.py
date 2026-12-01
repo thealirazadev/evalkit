@@ -6,6 +6,7 @@ values only; they never touch environment variables directly.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,7 +54,27 @@ def _require_mapping(value: Any, path: Path, section: str) -> dict[str, Any]:
     return dict(value)
 
 
+def _price(value: Any, path: Path, model: str, side: str) -> float:
+    """One per-million-token price: a finite, non-negative number (bools are rejected)."""
+    if isinstance(value, bool):
+        raise ConfigError(f"Invalid config {path}: pricing for '{model}' must be numeric")
+    try:
+        price = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ConfigError(f"Invalid config {path}: pricing for '{model}' must be numeric") from exc
+    if not math.isfinite(price) or price < 0:
+        raise ConfigError(
+            f"Invalid config {path}: pricing for '{model}' {side} must be a finite number >= 0"
+        )
+    return price
+
+
 def _parse_pricing(raw: Any, path: Path) -> dict[str, dict[str, float]]:
+    """Validate the price table; a bad price would silently corrupt every cost and budget check.
+
+    A negative price lets a run under-report spend and slip past ``--fail-on-cost``, and NaN
+    compares false against any budget, so both are rejected rather than accepted as numbers.
+    """
     pricing_section = _require_mapping(raw, path, "pricing")
     pricing: dict[str, dict[str, float]] = {}
     for model, entry in pricing_section.items():
@@ -61,15 +82,10 @@ def _parse_pricing(raw: Any, path: Path) -> dict[str, dict[str, float]]:
             raise ConfigError(
                 f"Invalid config {path}: pricing for '{model}' needs 'input' and 'output'"
             )
-        try:
-            pricing[str(model)] = {
-                "input": float(entry["input"]),
-                "output": float(entry["output"]),
-            }
-        except (TypeError, ValueError) as exc:
-            raise ConfigError(
-                f"Invalid config {path}: pricing for '{model}' must be numeric"
-            ) from exc
+        pricing[str(model)] = {
+            "input": _price(entry["input"], path, str(model), "input"),
+            "output": _price(entry["output"], path, str(model), "output"),
+        }
     return pricing
 
 
@@ -98,6 +114,13 @@ def _positive_int(value: Any, path: Path, field_name: str) -> int:
     if parsed < 1:
         raise ConfigError(f"Invalid config {path}: '{field_name}' must be >= 1")
     return parsed
+
+
+def _bool(value: Any, path: Path, field_name: str) -> bool:
+    """A YAML boolean. A quoted string like "false" is truthy in Python, so it is rejected."""
+    if not isinstance(value, bool):
+        raise ConfigError(f"Invalid config {path}: '{field_name}' must be true or false")
+    return value
 
 
 def load_config(
@@ -138,12 +161,10 @@ def load_config(
     base_url = env.get("EVALKIT_BASE_URL") or file_base_url
     api_key = env.get("EVALKIT_API_KEY")
     default_model = env.get("EVALKIT_MODEL") or file_provider_model
+    # With no judge configured, the judge follows the resolved default model, so
+    # EVALKIT_MODEL overrides provider.model for the judge just as it does for cases.
     judge_model = (
-        cli_judge_model
-        or env.get("EVALKIT_JUDGE_MODEL")
-        or file_judge_model
-        or file_provider_model
-        or default_model
+        cli_judge_model or env.get("EVALKIT_JUDGE_MODEL") or file_judge_model or default_model
     )
 
     if cli_concurrency is not None:
@@ -159,7 +180,7 @@ def load_config(
         else DEFAULT_TIMEOUT_SECONDS
     )
 
-    file_cache = bool(run.get("cache", True))
+    file_cache = _bool(run["cache"], path, "run.cache") if "cache" in run else True
     cache = file_cache and not cli_no_cache
 
     suites_glob = file_data.get("suites") or DEFAULT_SUITES_GLOB

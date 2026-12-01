@@ -7,6 +7,7 @@ set once as a Bearer header on the client and is never logged.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import random
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -56,6 +58,28 @@ class ProviderResponse:
     tool_calls: tuple[dict[str, Any], ...] = ()
 
 
+def _is_loopback(host: str) -> bool:
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def sends_key_in_cleartext(base_url: str) -> bool:
+    """True when ``base_url`` is plain http to a non-loopback host.
+
+    A Bearer token over http can be read by anything on the path. Loopback is exempt:
+    a local model server (or a local proxy) on http://localhost is a normal setup and
+    the key never leaves the machine.
+    """
+    parts = urlsplit(base_url)
+    if parts.scheme.lower() != "http":
+        return False
+    return not _is_loopback((parts.hostname or "").lower())
+
+
 def build_client(
     base_url: str,
     api_key: str | None,
@@ -66,6 +90,12 @@ def build_client(
     headers = {"Content-Type": "application/json"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
+        if sends_key_in_cleartext(base_url):
+            logger.warning(
+                "Warning: the provider base URL uses plain http to %s, so the API key is "
+                "sent unencrypted on every request. Use an https URL.",
+                urlsplit(base_url).hostname,
+            )
     return httpx.Client(
         base_url=base_url,
         headers=headers,

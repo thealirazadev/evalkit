@@ -1,5 +1,6 @@
 """Cache key stability and sensitivity, plus read/write round trips."""
 
+import json
 import os
 import time
 
@@ -102,6 +103,67 @@ def test_version_mismatch_is_a_miss(tmp_path):
     path = tmp_path / "ab" / "ab00.json"
     path.write_text('{"version": 99, "response_text": "x", "latency_ms": 1}', encoding="utf-8")
     assert read_cache(tmp_path, "ab00") is None
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"response_text": 123},
+        {"response_text": None},
+        {"prompt_tokens": "10"},
+        {"prompt_tokens": True},
+        {"prompt_tokens": -1},
+        {"completion_tokens": 2.5},
+        {"latency_ms": "fast"},
+        {"latency_ms": None},
+        {"created_at": 0},
+        {"model": ["m"]},
+        {"tool_calls": "oops"},
+        {"tool_calls": [1, 2]},
+        {"tool_calls": [{"arguments": {}}]},
+    ],
+)
+def test_valid_json_with_a_mistyped_field_is_a_miss(tmp_path, override):
+    # Parseable JSON in the right version but the wrong shape must not reach the
+    # runner, which would crash on string or arithmetic work with the bad value.
+    write_cache(tmp_path, "ab01", _entry())
+    path = tmp_path / "ab" / "ab01.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data.update(override)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert read_cache(tmp_path, "ab01") is None
+
+
+def test_missing_required_field_is_a_miss(tmp_path):
+    path = tmp_path / "ab" / "ab02.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"version": 1, "latency_ms": 5}', encoding="utf-8")
+    assert read_cache(tmp_path, "ab02") is None
+
+
+def test_optional_fields_may_be_absent_or_null(tmp_path):
+    path = tmp_path / "ab" / "ab03.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        '{"version": 1, "response_text": "hi", "latency_ms": 7, "prompt_tokens": null,'
+        ' "completion_tokens": null, "tool_calls": null}',
+        encoding="utf-8",
+    )
+    entry = read_cache(tmp_path, "ab03")
+    assert entry is not None
+    assert entry.response_text == "hi"
+    assert entry.prompt_tokens is None
+    assert entry.tool_calls == []
+    assert entry.created_at == ""
+
+
+def test_tool_calls_round_trip(tmp_path):
+    entry = _entry()
+    entry.tool_calls = [{"name": "lookup", "arguments": {"id": 7}}]
+    write_cache(tmp_path, "ab04", entry)
+    loaded = read_cache(tmp_path, "ab04")
+    assert loaded is not None
+    assert loaded.tool_calls == [{"name": "lookup", "arguments": {"id": 7}}]
 
 
 def test_parse_duration_units():

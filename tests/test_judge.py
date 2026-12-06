@@ -208,6 +208,22 @@ def test_judge_call_is_cached_on_rerun(tmp_path, transport_factory):
     assert case.judge_cost_usd > 0  # modeled judge cost still attributed on a cached replay
 
 
+def test_mistyped_judge_cache_entry_is_refetched(tmp_path, transport_factory):
+    client, rec = _client(transport_factory, _handler('{"pass": true, "reason": "fine"}'))
+    suite = _suite(tmp_path)
+    cache_root = tmp_path / "cache"
+    run_suites([suite], _config(), client, cache_root)
+    calls = rec.call_count
+    for path in cache_root.glob("*/*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data["model"] == "example-judge-1":
+            data["response_text"] = {"pass": True}  # an object, not the raw reply text
+            path.write_text(json.dumps(data), encoding="utf-8")
+    result = run_suites([suite], _config(), client, cache_root)
+    assert rec.call_count == calls + 1  # only the judge call was repeated
+    assert result.suites[0].cases[0].status == "pass"
+
+
 def test_unparseable_verdict_is_error(tmp_path, transport_factory):
     client, rec = _client(transport_factory, _handler("not json at all"))
     result = run_suites([_suite(tmp_path)], _config(), client, tmp_path / "cache")

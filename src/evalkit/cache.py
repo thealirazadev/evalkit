@@ -77,10 +77,61 @@ def _entry_path(cache_root: Path, key: str) -> Path:
     return cache_root / key[:2] / f"{key}.json"
 
 
+def _is_count(value: object) -> bool:
+    """True for a non-negative int; bool is excluded even though it subclasses int."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _is_tool_call(value: object) -> bool:
+    return isinstance(value, dict) and isinstance(value.get("name"), str)
+
+
+def _entry_from_dict(data: Any) -> CacheEntry | None:
+    """Build a ``CacheEntry`` from decoded JSON, or None when any field has the wrong type.
+
+    A file can be valid JSON yet hold the wrong shape (a hand edit, a partial write from
+    another tool, a stale format). Every field the runner does arithmetic or string work
+    on is checked here, so a bad entry is a cache miss rather than a crash mid-run.
+    """
+    if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
+        return None
+    response_text = data.get("response_text")
+    prompt_tokens = data.get("prompt_tokens")
+    completion_tokens = data.get("completion_tokens")
+    latency_ms = data.get("latency_ms")
+    created_at = data.get("created_at", "")
+    model = data.get("model", "")
+    tool_calls = data.get("tool_calls")
+    if tool_calls is None:
+        tool_calls = []
+    if not (
+        isinstance(response_text, str)
+        and (prompt_tokens is None or _is_count(prompt_tokens))
+        and (completion_tokens is None or _is_count(completion_tokens))
+        and _is_count(latency_ms)
+        and isinstance(created_at, str)
+        and isinstance(model, str)
+        and isinstance(tool_calls, list)
+        and all(_is_tool_call(call) for call in tool_calls)
+    ):
+        return None
+    return CacheEntry(
+        response_text=response_text,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        latency_ms=latency_ms,
+        created_at=created_at,
+        model=model,
+        version=CACHE_VERSION,
+        tool_calls=tool_calls,
+    )
+
+
 def read_cache(cache_root: Path, key: str) -> CacheEntry | None:
     """Return the stored entry, or None on a miss or a corrupt/version-mismatched file.
 
-    Corruption is self-healing: a bad entry is treated as a miss so the caller refetches,
+    Corruption is self-healing: unreadable JSON, a version mismatch, or a field of the
+    wrong type is treated as a miss so the caller refetches (and overwrites the entry),
     and the run never crashes on cache damage.
     """
     path = _entry_path(cache_root, key)
@@ -88,21 +139,13 @@ def read_cache(cache_root: Path, key: str) -> CacheEntry | None:
         return None
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-        if not isinstance(data, dict) or data.get("version") != CACHE_VERSION:
-            return None
-        return CacheEntry(
-            response_text=data["response_text"],
-            prompt_tokens=data.get("prompt_tokens"),
-            completion_tokens=data.get("completion_tokens"),
-            latency_ms=data["latency_ms"],
-            created_at=data.get("created_at", ""),
-            model=data.get("model", ""),
-            version=CACHE_VERSION,
-            tool_calls=data.get("tool_calls") or [],
-        )
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError) as exc:
         logger.debug("cache read treated as miss (corrupt) key=%s error=%s", key, exc)
         return None
+    entry = _entry_from_dict(data)
+    if entry is None:
+        logger.debug("cache read treated as miss (invalid entry) key=%s", key)
+    return entry
 
 
 def write_cache(cache_root: Path, key: str, entry: CacheEntry) -> None:

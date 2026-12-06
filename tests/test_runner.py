@@ -1,5 +1,6 @@
 """Runner: pass/fail/error status, all-assertions-must-pass, caching, cost."""
 
+import json
 import time
 
 from conftest import chat_response
@@ -112,6 +113,30 @@ def test_second_run_uses_cache_zero_calls(tmp_path, transport_factory):
     run_suites([suite], make_config(), client, cache_root)
     assert rec.call_count == first_calls  # no new provider calls
     result = run_suites([suite], make_config(), client, cache_root)
+    assert all(c.cached for c in result.suites[0].cases)
+
+
+def test_mistyped_cache_entry_is_refetched_not_a_crash(tmp_path, transport_factory):
+    # A cache file that parses as JSON but holds the wrong types used to raise a
+    # TypeError deep in the run, which the CLI reported as exit 1 (a regression).
+    client, rec = _client(transport_factory, lambda req, n: chat_response('{"reply": "ok"}'))
+    suite = _suite(tmp_path)
+    cache_root = tmp_path / "cache"
+    run_suites([suite], make_config(), client, cache_root)
+    first_calls = rec.call_count
+    for path in cache_root.glob("*/*.json"):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data.update({"response_text": 123, "latency_ms": "fast", "prompt_tokens": "10"})
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    result = run_suites([suite], make_config(), client, cache_root)
+    assert rec.call_count == first_calls * 2  # every damaged entry was refetched
+    assert [c.status for c in result.suites[0].cases] == ["pass", "fail"]
+    assert not any(c.cached for c in result.suites[0].cases)
+
+    # The refetch overwrote the damaged entries, so the next run is fully cached again.
+    result = run_suites([suite], make_config(), client, cache_root)
+    assert rec.call_count == first_calls * 2
     assert all(c.cached for c in result.suites[0].cases)
 
 

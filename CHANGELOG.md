@@ -53,6 +53,9 @@ feature set on `main`.
 - Two writes of the same cache entry at once (two cases with the same request, or two runs
   sharing a cache) can no longer leave a half-written entry: each write stages its bytes in its
   own temp file. `evalkit cache clear` also removes temp files left by an interrupted write.
+- Error messages print user input literally: a bad regex such as `[a-z]+(` is quoted as written
+  instead of losing `[a-z]` to terminal styling, and a `[/x]` in a case name no longer crashes the
+  error handler.
 
 ### Initial feature set
 

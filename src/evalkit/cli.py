@@ -44,8 +44,10 @@ def _stderr_console() -> Console:
 
 
 def _fail(message: str) -> None:
-    # soft_wrap keeps the one-line message intact for CI log grepping.
-    _stderr_console().print(message, style="red", soft_wrap=True)
+    # soft_wrap keeps the one-line message intact for CI log grepping. markup=False because
+    # messages quote user input (regex patterns, case names, paths) where "[...]" is literal
+    # text, not a rich style tag.
+    _stderr_console().print(message, style="red", soft_wrap=True, markup=False)
 
 
 def _fmt_money(value: float) -> str:
@@ -254,7 +256,10 @@ def _baseline_impl(
         return exit_code(result)
     write_baseline(result, config, baseline_path)
     suffix = f", {result.totals.failed} failing" if result.totals.failed else ""
-    console.print(f"Baseline stored to {baseline_path} ({result.totals.cases} cases{suffix}).")
+    console.print(
+        f"Baseline stored to {baseline_path} ({result.totals.cases} cases{suffix}).",
+        markup=False,
+    )
     return 0
 
 

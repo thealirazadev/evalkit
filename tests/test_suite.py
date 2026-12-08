@@ -396,3 +396,13 @@ def test_slash_in_names_cannot_forge_a_colliding_key(tmp_path):
     with pytest.raises(SuiteError) as exc:
         ensure_unique_keys(suites)
     assert 'Case key "a/b/c" is produced by both one.yaml and two.yaml' in exc.value.message
+
+
+@pytest.mark.parametrize("key", ["model", "messages"])
+def test_params_may_not_replace_the_model_or_messages(tmp_path, key):
+    # params are spread into the request body after model and messages, so these keys would
+    # silently replace them: the provider would answer a different model or prompt than the
+    # one reported, cached, and priced.
+    text = VALID.replace("prompt: |", f"params:\n  {key}: other\nprompt: |")
+    with pytest.raises(SuiteError, match=f"'params' may not set '{key}'"):
+        load_suite(_write(tmp_path, text), cwd=tmp_path)

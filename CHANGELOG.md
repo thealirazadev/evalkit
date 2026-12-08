@@ -63,6 +63,9 @@ feature set on `main`.
 - The terminal report drops control characters from judge reasons and provider error messages,
   so an escape sequence in model output can no longer clear the screen or rewrite lines in a
   terminal or CI log.
+- A suite whose `params` set `model` or `messages` is rejected at load. Those keys used to
+  replace the request's own fields, so the provider answered a different model or prompt than the
+  one reported, cached, and priced.
 
 ### Initial feature set
 

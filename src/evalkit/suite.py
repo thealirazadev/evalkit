@@ -36,6 +36,11 @@ KNOWN_ASSERTIONS = frozenset(
     }
 )
 
+# Request fields evalkit fills itself, with the suite field to use instead. Params are
+# spread into the request after them, so allowing these keys would make the provider answer a
+# different model or conversation than the one reported, cached, and priced.
+RESERVED_PARAMS = {"model": "'model'", "messages": "'system' and 'prompt'"}
+
 # A template variable: {{ name }} where name is a Python-identifier-like token.
 VARIABLE_RE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 
@@ -337,6 +342,12 @@ def load_suite(path: Path, cwd: Path | None = None) -> Suite:
     params = data.get("params") or {}
     if not isinstance(params, Mapping):
         raise SuiteError(f"Invalid suite {file}: 'params' must be a mapping")
+    for reserved in RESERVED_PARAMS:
+        if reserved in params:
+            raise SuiteError(
+                f"Invalid suite {file}: 'params' may not set '{reserved}'; "
+                f"evalkit builds it (use the suite's {RESERVED_PARAMS[reserved]} instead)"
+            )
 
     cases_raw = data.get("cases")
     if not isinstance(cases_raw, Sequence) or isinstance(cases_raw, str) or not cases_raw:

@@ -132,6 +132,7 @@ suite: checkout-support            # required; unique per run; [a-z0-9-] recomme
 description: Support-bot answers   # optional, shown in reports
 model: example-model-1             # optional; beats the configured default (--model beats both)
 params:                            # optional; passed through to the provider request
+                                   # (except model and messages, which evalkit sets)
   temperature: 0                   # default 0 (deterministic + cache-friendly)
   max_tokens: 512                  # default 1024
 system: |                          # optional system message; templated like prompt

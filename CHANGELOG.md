@@ -56,6 +56,8 @@ feature set on `main`.
 - Error messages print user input literally: a bad regex such as `[a-z]+(` is quoted as written
   instead of losing `[a-z]` to terminal styling, and a `[/x]` in a case name no longer crashes the
   error handler.
+- A provider that sends tool-call arguments as a JSON object instead of a JSON string no longer
+  ends the run with "Unexpected error"; the object is used as the arguments.
 
 ### Initial feature set
 

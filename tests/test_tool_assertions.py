@@ -100,3 +100,19 @@ def test_tool_calls_survive_the_cache(tmp_path: Path) -> None:
     assert restored is not None
     assert restored.tool_calls == CALLS
     assert json.loads(json.dumps(restored.tool_calls)) == CALLS
+
+
+def test_arguments_sent_as_an_object_are_used_as_is() -> None:
+    # Some OpenAI-compatible servers send arguments already decoded. That used to raise a
+    # TypeError out of the worker and end the whole run with "Unexpected error".
+    resp = _parse_success(tool_reply("", [{"name": "x", "arguments": {"id": 7}}]), 1)
+
+    assert resp.tool_calls[0]["arguments"] == {"id": 7}
+
+
+@pytest.mark.parametrize("raw", [5, ["a"], True])
+def test_arguments_of_another_type_are_kept_unparsed(raw: object) -> None:
+    resp = _parse_success(tool_reply("", [{"name": "x", "arguments": raw}]), 1)
+
+    assert resp.tool_calls[0]["arguments"] == {"_unparsed": raw}
+

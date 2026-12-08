@@ -144,12 +144,23 @@ def _parse_tool_calls(raw: object) -> tuple[dict[str, Any], ...]:
         function = item.get("function") if isinstance(item, dict) else None
         if not isinstance(function, dict) or not isinstance(function.get("name"), str):
             raise ProviderCallError("malformed tool call in provider response")
-        try:
-            arguments = json.loads(function.get("arguments") or "{}")
-        except ValueError:
-            arguments = {"_unparsed": function.get("arguments")}
-        calls.append({"name": function["name"], "arguments": arguments})
+        calls.append({"name": function["name"], "arguments": _parse_arguments(function)})
     return tuple(calls)
+
+
+def _parse_arguments(function: dict[str, Any]) -> Any:
+    """A tool call's arguments as a value: decoded from the usual JSON string, taken as is when
+    the server already sent an object, and otherwise kept under ``_unparsed`` for the report.
+    """
+    raw = function.get("arguments") or "{}"
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str):
+        try:
+            return json.loads(raw)
+        except ValueError:
+            pass
+    return {"_unparsed": raw}
 
 
 def _retry_after(resp: httpx.Response, now: Callable[[], datetime] | None = None) -> float | None:

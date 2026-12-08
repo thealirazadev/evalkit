@@ -191,3 +191,13 @@ def test_unwritable_path_raises_report_error(tmp_path, transport_factory):
         write_html_report(run, _config(), str(tmp_path))  # a directory, not a file
     assert exc.value.exit_code == 2
     assert "Cannot write report" in exc.value.message
+
+
+def test_html_cost_total_includes_judge_spend(tmp_path, transport_factory):
+    run = _run(tmp_path, transport_factory)
+    t = run.totals
+    assert t.judge_cost_usd > 0
+    total = t.cost_usd + t.judge_cost_usd
+    doc = build_html(run, _config())
+    expected = f"cost: ${total:.4f} (model ${t.cost_usd:.4f} + judge ${t.judge_cost_usd:.4f})"
+    assert expected in doc

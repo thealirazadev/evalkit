@@ -132,15 +132,16 @@ demo  (examples/demo.yaml)
 
 summary
   cases: 1   passed: 1   failed: 0   errors: 0
-  cost: $0.0008  (judge: $0.0001)   tokens: 62 in / 41 out
+  cost: $0.0009 (model $0.0008 + judge $0.0001)   tokens: 62 in / 41 out
   cache: 0/1 responses from cache
   wall time: 0.0s
 ```
 
 The full suite mixes a pass with two failures - one deterministic assertion and one judge
 verdict - and prints the reason under each failing case. The summary carries per-run cost
-(model spend and judge spend split out), token totals, cache hits, and wall time. It exits
-`1` because at least one case failed:
+(the total, then model spend and judge spend split out; the baseline compares the same total),
+token totals, cache hits, and wall time. The per-case column is model spend only. It exits `1`
+because at least one case failed:
 
 ```console
 $ python scripts/demo.py run examples/demo.yaml
@@ -154,7 +155,7 @@ demo  (examples/demo.yaml)
 
 summary
   cases: 3   passed: 1   failed: 2   errors: 0
-  cost: $0.0024  (judge: $0.0002)   tokens: 186 in / 123 out
+  cost: $0.0026 (model $0.0024 + judge $0.0002)   tokens: 186 in / 123 out
   cache: 0/3 responses from cache
   wall time: 0.0s
 ```

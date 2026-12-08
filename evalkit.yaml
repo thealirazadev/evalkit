@@ -8,7 +8,7 @@ judge:
 run:
   concurrency: 4
   timeout_seconds: 60
-  cache: true
+  cache: true                            # false: no cache reads and no responses written to disk
 suites: evals/**/*.yaml
 pricing:                                  # USD per 1,000,000 tokens, per model id
   example-model-1: {input: 3.00, output: 15.00}

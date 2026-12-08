@@ -213,6 +213,24 @@ def test_no_cache_flag_still_wins_over_file(tmp_path):
     assert load_config(env={}, cwd=tmp_path, cli_no_cache=True).cache is False
 
 
+def test_no_cache_flag_skips_reads_but_keeps_writing(tmp_path):
+    _write(tmp_path, "run:\n  cache: true\n")
+    cfg = load_config(env={}, cwd=tmp_path, cli_no_cache=True)
+    assert (cfg.cache, cfg.cache_write) == (False, True)
+
+
+def test_cache_false_in_the_file_turns_writes_off_too(tmp_path):
+    # Someone who sets cache: false does not expect responses to land on disk in plaintext.
+    _write(tmp_path, "run:\n  cache: false\n")
+    cfg = load_config(env={}, cwd=tmp_path)
+    assert (cfg.cache, cfg.cache_write) == (False, False)
+
+
+def test_cache_reads_and_writes_by_default(tmp_path):
+    cfg = load_config(env={}, cwd=tmp_path)
+    assert (cfg.cache, cfg.cache_write) == (True, True)
+
+
 @pytest.mark.parametrize("price", ["-1.0", ".nan", ".inf", "-.inf", '"nan"', "true"])
 def test_pricing_rejects_negative_nan_inf_and_bool(tmp_path, price):
     # A negative or NaN price makes the cost wrong and lets a run slip past

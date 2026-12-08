@@ -311,18 +311,19 @@ def _judge_call(
             cost,
         )
         if verdict is not None:
-            write_cache(
-                cache_root,
-                key,
-                CacheEntry(
-                    resp.text,
-                    prompt_tokens,
-                    completion_tokens,
-                    resp.latency_ms,
-                    _now_iso(),
-                    judge_model,
-                ),
-            )
+            if config.cache_write:
+                write_cache(
+                    cache_root,
+                    key,
+                    CacheEntry(
+                        resp.text,
+                        prompt_tokens,
+                        completion_tokens,
+                        resp.latency_ms,
+                        _now_iso(),
+                        judge_model,
+                    ),
+                )
             return verdict, cost, False
     raise JudgeError(cost)
 
@@ -489,19 +490,20 @@ def _run_sample(
             resp.latency_ms,
         )
         cached = False
-        write_cache(
-            cache_root,
-            key,
-            CacheEntry(
-                text,
-                prompt_tokens,
-                completion_tokens,
-                latency_ms,
-                _now_iso(),
-                model,
-                tool_calls=tool_calls,
-            ),
-        )
+        if config.cache_write:
+            write_cache(
+                cache_root,
+                key,
+                CacheEntry(
+                    text,
+                    prompt_tokens,
+                    completion_tokens,
+                    latency_ms,
+                    _now_iso(),
+                    model,
+                    tool_calls=tool_calls,
+                ),
+            )
 
     ev = _evaluate(case, text, config, client, cache_root, sample, tool_calls)
     cost = case_cost(config.pricing, model, prompt_tokens, completion_tokens)

@@ -72,12 +72,12 @@ checkout-support  (evals/checkout.yaml)
 baseline  (.evalkit/baseline.json, created 2026-07-01)
   regressions: checkout-support/angry-customer
   new: 1   removed: 0
-  cost:  $0.0312 -> $0.0298  (-4.5%)
+  cost (model + judge):  $0.0312 -> $0.0298  (-4.5%)
   mean latency:  840ms -> 1120ms  (+33%)
 
 summary
   cases: 12   passed: 10   failed: 1   errors: 1
-  cost: $0.0123  (judge: $0.0040)   tokens: 8,412 in / 2,306 out
+  cost: $0.0163 (model $0.0123 + judge $0.0040)   tokens: 8,412 in / 2,306 out
   cache: 9/14 responses from cache
   wall time: 6.4s
 ```
@@ -93,6 +93,9 @@ Rules:
 - The baseline section appears only when a baseline file exists; `regressions: none` when clean.
 - The summary always prints, even under `--quiet`, and always includes cost, tokens, cache hits,
   and wall time - cost/latency visibility is a hard requirement, not decoration.
+- The summary cost is the run total, model plus judge, which is the same total the baseline stores
+  and compares (`cost (model + judge)`). When a judge ran, the split follows:
+  `cost: $0.0163 (model $0.0123 + judge $0.0040)`. The per-case cost column is model spend only.
 - When cost is partial, the summary line reads `cost: $0.0083 (partial: no pricing for model-x)`.
 
 ## Progress

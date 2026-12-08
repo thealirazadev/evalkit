@@ -158,7 +158,7 @@ def test_baseline_section_rendered():
     assert "regressions: demo/bad" in out
     assert "fixed: none" in out
     assert "new: 1   removed: 0" in out
-    assert "cost:  $0.0312 -> $0.0298" in out
+    assert "cost (model + judge):  $0.0312 -> $0.0298" in out
     assert "mean latency:  840ms -> 1120ms" in out
 
 
@@ -226,3 +226,29 @@ def test_control_sequences_from_model_output_are_not_sent_to_the_terminal():
         assert char not in out
     assert "judge: bad[2J]0;title 31mredpass" in out
     assert "provider: 500: bad[2J]0;title 31mredpass" in out
+
+
+def test_summary_cost_includes_judge_spend_like_the_baseline():
+    # The baseline stores model plus judge spend, so the summary total must add them too.
+    out = _render(_run([_case("c", "pass")], _totals(cost_usd=0.0024, judge_cost_usd=0.0002)))
+    assert "cost: $0.0026 (model $0.0024 + judge $0.0002)" in out
+
+
+def test_summary_cost_without_judge_spend_is_the_model_cost():
+    out = _render(_run([_case("c", "pass")], _totals(cost_usd=0.0024)))
+    assert "cost: $0.0024   tokens:" in out
+    assert "judge" not in out
+
+
+def test_partial_cost_still_shows_the_judge_split():
+    totals = _totals(
+        cost_usd=0.0010,
+        judge_cost_usd=0.0005,
+        cost_known=False,
+        partial_reason="no pricing for example-model-1",
+    )
+    out = _render(_run([_case("c", "pass", cost_usd=None)], totals))
+    assert (
+        "cost: $0.0015 (model $0.0010 + judge $0.0005) (partial: no pricing for example-model-1)"
+        in out
+    )

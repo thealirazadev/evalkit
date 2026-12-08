@@ -16,6 +16,7 @@ from evalkit import __version__
 from evalkit.config import Config
 from evalkit.errors import ReportError
 from evalkit.report_junit import _xml_safe
+from evalkit.report_terminal import format_total_cost
 from evalkit.runner import CaseResult, RunResult
 
 RESPONSE_EXCERPT_CHARS = 300
@@ -112,11 +113,9 @@ def _totals_block(run: RunResult) -> list[str]:
     out.append(f'<span class="{err_cls}">errors: {t.errors}</span>')
     if t.skipped:
         out.append(f'<span class="count">skipped: {t.skipped}</span>')
-    cost = f"cost: ${t.cost_usd:.4f}"
+    cost = format_total_cost(t)
     if not t.cost_known and t.partial_reason:
         cost += f" (partial: {_safe(t.partial_reason)})"
-    elif t.judge_cost_usd > 0:
-        cost += f" (judge: ${t.judge_cost_usd:.4f})"
     out.append(f"<span>{cost}</span>")
     out.append(f"<span>tokens: {t.prompt_tokens:,} in / {t.completion_tokens:,} out</span>")
     out.append(f"<span>cache: {t.cache_hits}/{t.cases}</span>")

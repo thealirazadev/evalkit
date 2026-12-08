@@ -21,6 +21,11 @@ feature set on `main`.
 
 ### Changed
 
+- The run summary's `cost` is now the total of model and judge spend, the same total the baseline
+  stores and compares, followed by the split (`cost: $0.0026 (model $0.0024 + judge $0.0002)`).
+  It used to show model spend alone next to the judge figure, so it did not match the baseline
+  section, which now reads `cost (model + judge)`. The HTML report follows the same format; the
+  JSON report is unchanged (`cost_usd` and `judge_cost_usd` stay separate).
 - The judge prompt is split into a system message (grading instructions and rubric) and a user
   message holding only the response, fenced by a tag derived from the response's SHA-256. Judge
   cache entries written before this change miss once and are refetched.

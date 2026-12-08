@@ -15,7 +15,7 @@ from rich.console import Console
 from rich.live import Live
 from rich.text import Text
 
-from evalkit.runner import CaseResult, RunResult
+from evalkit.runner import CaseResult, RunResult, RunTotals
 
 _STATUS = {
     "pass": ("pass", "green"),
@@ -46,6 +46,18 @@ def _fmt_latency(ms: int) -> str:
 
 def _fmt_cost(cost: float | None) -> str:
     return f"${cost:.4f}" if cost is not None else "n/a"
+
+
+def format_total_cost(totals: RunTotals) -> str:
+    """The run's spend as the summary prints it: model plus judge, split out when a judge ran.
+
+    The baseline stores and compares the same model-plus-judge total, so the two read alike.
+    """
+    total = totals.cost_usd + totals.judge_cost_usd
+    text = f"cost: ${total:.4f}"
+    if totals.judge_cost_usd > 0:
+        text += f" (model ${totals.cost_usd:.4f} + judge ${totals.judge_cost_usd:.4f})"
+    return text
 
 
 def _ratio(case: CaseResult) -> str:
@@ -197,7 +209,8 @@ def _print_baseline_section(
     base_totals = baseline.get("totals", {})
     old_cost = diff.get("baseline_cost_usd", base_totals.get("cost_usd", 0.0))
     new_cost = old_cost + diff["cost_delta_usd"]
-    console.print(f"  cost:  ${old_cost:.4f} -> ${new_cost:.4f}  {_pct(old_cost, new_cost)}")
+    cost_change = f"${old_cost:.4f} -> ${new_cost:.4f}  {_pct(old_cost, new_cost)}"
+    console.print(f"  cost (model + judge):  {cost_change}")
 
     old_lat = diff.get("baseline_mean_latency_ms", base_totals.get("mean_latency_ms", 0.0))
     new_lat = old_lat + diff["mean_latency_delta_ms"]
@@ -241,11 +254,9 @@ def render_report(
         counts.append(str(totals.skipped), style="yellow")
     console.print(counts)
 
-    cost_part = f"cost: ${totals.cost_usd:.4f}"
+    cost_part = format_total_cost(totals)
     if not totals.cost_known and totals.partial_reason:
         cost_part += f" (partial: {totals.partial_reason})"
-    elif totals.judge_cost_usd > 0:
-        cost_part += f"  (judge: ${totals.judge_cost_usd:.4f})"
     tokens = f"tokens: {totals.prompt_tokens:,} in / {totals.completion_tokens:,} out"
     console.print(f"  {cost_part}   {tokens}")
     console.print(f"  cache: {totals.cache_hits}/{totals.cases} responses from cache")

@@ -104,6 +104,10 @@ evalkit cache clear --older-than 7d  # remove only entries older than 7 days (s,
 `evalkit cache clear` prints how many entries it removed and exits `0` (also when the cache is
 already empty or absent). It never prompts, so it is safe in scripts and off a TTY.
 
+`--no-cache` skips cache reads for one run but still stores the fresh responses, so the next run
+benefits. `run.cache: false` in `evalkit.yaml` turns the cache off entirely: nothing is read and
+no response is written to disk.
+
 ## Example run
 
 The output below is captured verbatim from a real CLI run. There is no network and no API

@@ -46,6 +46,9 @@ feature set on `main`.
 - Judge cost counts every attempt, including an unparseable verdict that triggered the JSON-only
   retry, and a cached replay reports the same judge cost as the fresh run.
 - `--verbose` no longer prints `error detail: None` for errors that carry no detail.
+- `run.cache: false` in `evalkit.yaml` now stops cache writes as well as reads, so responses no
+  longer land in `.evalkit/cache/` in plaintext when the config says the cache is off.
+  `--no-cache` keeps its meaning: skip reads for one run, still write.
 
 ### Initial feature set
 

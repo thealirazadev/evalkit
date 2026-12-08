@@ -2,6 +2,7 @@
 
 import json
 import time
+from dataclasses import replace
 
 from conftest import chat_response
 
@@ -171,6 +172,17 @@ def test_no_cache_bypasses_reads_but_writes(tmp_path, transport_factory):
     result = run_suites([suite], make_config(cache=True), client, cache_root)
     assert rec.call_count == calls_after_first  # writes from run 1 are now hits
     assert all(c.cached for c in result.suites[0].cases)
+
+
+def test_cache_writes_off_leaves_no_response_on_disk(tmp_path, transport_factory):
+    client, rec = _client(transport_factory, lambda req, n: chat_response('{"reply": "ok"}'))
+    suite = _suite(tmp_path)
+    cache_root = tmp_path / "cache"
+    off = replace(make_config(cache=False), cache_write=False)
+    run_suites([suite], off, client, cache_root)
+    run_suites([suite], off, client, cache_root)
+    assert rec.call_count == 4  # nothing was cached, so both runs call fresh
+    assert not list(cache_root.rglob("*.json"))
 
 
 def test_cost_computed_and_partial_flag(tmp_path, transport_factory):

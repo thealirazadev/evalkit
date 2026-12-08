@@ -268,6 +268,8 @@ problem), not a `fail` (prompt problem).
   `cached`, still carries its modeled cost (see `docs/decisions.md`), and reuses the stored
   latency for baseline comparison display only.
 - `--no-cache` skips reads but still writes, so the next run benefits from fresh entries.
+- `run.cache: false` in the config turns the cache off: no reads and no writes, so no response
+  lands on disk.
 - Judge calls are cached with the same mechanism (the judge system message embeds the rubric and
   the user message the response, so the key changes whenever either does).
 - Invalidation is purely key-based; there is no TTL. `evalkit cache clear` removes entries, and
@@ -379,7 +381,7 @@ judge:
 run:
   concurrency: 4
   timeout_seconds: 60           # per HTTP request
-  cache: true                   # a YAML boolean; a quoted "false" is rejected
+  cache: true                   # a YAML boolean; false = no reads and no writes
 suites: evals/**/*.yaml         # default suite glob when no paths are given
 pricing:                        # USD per 1M tokens, per model id; finite and >= 0
   example-model-1: {input: 3.00, output: 15.00}

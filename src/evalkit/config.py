@@ -40,6 +40,9 @@ class Config:
     pricing: dict[str, dict[str, float]]
     no_color: bool
     config_path: Path | None
+    # Whether fresh responses are stored. ``--no-cache`` skips reads only, so the next run still
+    # benefits; ``run.cache: false`` turns both off, so no response lands on disk.
+    cache_write: bool = True
 
     def model_for(self, suite_model: str | None) -> str | None:
         """Effective case model: --model > suite model > env/config default."""
@@ -198,6 +201,7 @@ def load_config(
         concurrency=concurrency,
         timeout_seconds=timeout_seconds,
         cache=cache,
+        cache_write=file_cache,
         suites_glob=suites_glob,
         pricing=pricing,
         no_color=no_color,

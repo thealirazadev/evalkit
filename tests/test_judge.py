@@ -2,6 +2,7 @@
 
 import json
 import logging
+from dataclasses import replace
 
 import pytest
 from conftest import chat_response
@@ -193,6 +194,16 @@ def test_judge_fail_surfaces_reason(tmp_path, transport_factory):
     assert case.status == "fail"
     judge_failure = [f for f in case.failures if f.assertion == "judge"][0]
     assert judge_failure.message == f"judge: {reason}"
+
+
+def test_judge_verdict_is_not_written_when_cache_writes_are_off(tmp_path, transport_factory):
+    client, rec = _client(transport_factory, _handler('{"pass": true, "reason": "fine"}'))
+    cache_root = tmp_path / "cache"
+    off = replace(_config(), cache=False, cache_write=False)
+    result = run_suites([_suite(tmp_path)], off, client, cache_root)
+    assert result.suites[0].cases[0].status == "pass"
+    assert rec.call_count == 2  # one case call and one judge call
+    assert not list(cache_root.rglob("*.json"))
 
 
 def test_judge_call_is_cached_on_rerun(tmp_path, transport_factory):

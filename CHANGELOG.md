@@ -50,6 +50,9 @@ feature set on `main`.
 - `run.cache: false` in `evalkit.yaml` now stops cache writes as well as reads, so responses no
   longer land in `.evalkit/cache/` in plaintext when the config says the cache is off.
   `--no-cache` keeps its meaning: skip reads for one run, still write.
+- Two writes of the same cache entry at once (two cases with the same request, or two runs
+  sharing a cache) can no longer leave a half-written entry: each write stages its bytes in its
+  own temp file. `evalkit cache clear` also removes temp files left by an interrupted write.
 
 ### Initial feature set
 

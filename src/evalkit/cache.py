@@ -11,7 +11,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import re
+import tempfile
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -149,15 +151,29 @@ def read_cache(cache_root: Path, key: str) -> CacheEntry | None:
 
 
 def write_cache(cache_root: Path, key: str, entry: CacheEntry) -> None:
-    """Write an entry atomically; a write failure degrades to no caching, never a crash."""
+    """Write an entry atomically; a write failure degrades to no caching, never a crash.
+
+    The bytes are staged in a temp file unique to this write and then moved into place, so
+    concurrent writers of the same key (two cases with the same request, or two processes
+    sharing a cache) each land a whole entry; the last one to finish wins.
+    """
     path = _entry_path(cache_root, key)
+    tmp: str | None = None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(asdict(entry), ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
+        fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(asdict(entry), ensure_ascii=False))
+        os.replace(tmp, path)
+        tmp = None
     except OSError as exc:
         logger.debug("cache write failed key=%s error=%s", key, exc)
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
 
 
 def clear_cache(cache_root: Path, older_than_seconds: int | None = None) -> int:
@@ -178,6 +194,15 @@ def clear_cache(cache_root: Path, older_than_seconds: int | None = None) -> int:
             removed += 1
         except OSError as exc:
             logger.debug("cache clear skipped path=%s error=%s", entry, exc)
+    # Temp files left by an interrupted write are not entries and are not counted, but they
+    # go too (subject to the same age filter) so the shard directories can be pruned.
+    for leftover in cache_root.glob("*/*.tmp"):
+        try:
+            if cutoff is not None and leftover.stat().st_mtime > cutoff:
+                continue
+            leftover.unlink()
+        except OSError as exc:
+            logger.debug("cache clear skipped path=%s error=%s", leftover, exc)
     _prune_empty_shards(cache_root)
     return removed
 

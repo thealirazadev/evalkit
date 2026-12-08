@@ -206,3 +206,47 @@ def test_clear_cache_older_than_filters_by_age(tmp_path):
     assert clear_cache(tmp_path, older_than_seconds=1800) == 1
     assert read_cache(tmp_path, "aa11") is None
     assert read_cache(tmp_path, "bb22") is not None
+
+
+def test_each_write_uses_its_own_temp_file(tmp_path, monkeypatch):
+    # Two cases (or two evalkit processes sharing a cache) can fetch the same request and
+    # write the same key at once. With one shared temp name, one writer can truncate the file
+    # the other is about to move into place, leaving a half-written entry. Every write must
+    # stage its bytes in a temp file no other write uses.
+    real_replace = os.replace
+    staged: list[str] = []
+
+    def spy(src, dst, *args, **kwargs):
+        staged.append(str(src))
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", spy)
+    key = _key()
+    write_cache(tmp_path, key, CacheEntry("one", 1, 1, 1, "t", "m"))
+    write_cache(tmp_path, key, CacheEntry("two", 1, 1, 1, "t", "m"))
+
+    assert len(staged) == 2 and staged[0] != staged[1]
+    assert read_cache(tmp_path, key).response_text == "two"
+    assert not list(tmp_path.glob("*/*.tmp"))
+
+
+def test_write_is_not_blocked_by_a_leftover_temp_file(tmp_path):
+    # A writer killed mid-write (or a concurrent one) leaves a temp file behind; it must not
+    # stop later writes of the same key.
+    key = _key()
+    shard = tmp_path / key[:2]
+    shard.mkdir()
+    (shard / f"{key}.json.tmp").mkdir()
+    write_cache(tmp_path, key, CacheEntry("hi", 1, 1, 1, "t", "m"))
+    entry = read_cache(tmp_path, key)
+    assert entry is not None and entry.response_text == "hi"
+
+
+def test_clear_cache_removes_leftover_temp_files(tmp_path):
+    key = _key()
+    write_cache(tmp_path, key, CacheEntry("hi", 1, 1, 1, "t", "m"))
+    stale = tmp_path / key[:2] / f".{key}.json.abc123.tmp"
+    stale.write_text("partial", encoding="utf-8")
+    assert clear_cache(tmp_path) == 1
+    assert not stale.exists()
+    assert not any(tmp_path.iterdir())

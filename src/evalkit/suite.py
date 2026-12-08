@@ -200,7 +200,15 @@ def _parse_assertion(raw: Any, file: str, case_name: str) -> Assertion:
     if atype in ("contains", "not_contains", "equals"):
         if "value" not in raw:
             raise SuiteError(f"Invalid suite {file}: {where}: {atype} requires 'value'")
-        return Assertion(type=atype, value=str(raw["value"]))
+        value = raw["value"]
+        # YAML turns unquoted true/yes/no into a bool and an empty value into null; str() would
+        # then look for "True" or "None", which is never what the suite author meant.
+        if not isinstance(value, str | int | float) or isinstance(value, bool):
+            raise SuiteError(
+                f"Invalid suite {file}: {where}: {atype} 'value' must be text or a number "
+                "(quote it, e.g. value: \"true\")"
+            )
+        return Assertion(type=atype, value=str(value))
 
     if atype == "regex":
         if "pattern" not in raw:

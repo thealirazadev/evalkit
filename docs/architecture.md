@@ -184,6 +184,10 @@ case must pass for the sample to pass. Order in the file is the order of evaluat
 | `max_length`  | `value`   | `len(response) <= value` (characters)                                   |
 | `judge`       | `rubric`  | the judge model returns `pass: true` for the response against the rubric |
 
+The `value` of `contains`, `not_contains`, and `equals` is text or a number (a number is compared
+as written, so `42` looks for `42`). YAML reads an unquoted `true`, `yes`, `no`, or an empty value
+as a boolean or null, so those are a load-time error: quote them (`value: "true"`).
+
 The `judge` assertion is the only non-deterministic one and is kept visibly separate: reports label
 it `judge`, its failure message is the judge's own `reason` text, and its cost is accounted under a
 separate judge total. Every other assertion is pure string/JSON logic with no network access.

@@ -406,3 +406,9 @@ def test_params_may_not_replace_the_model_or_messages(tmp_path, key):
     text = VALID.replace("prompt: |", f"params:\n  {key}: other\nprompt: |")
     with pytest.raises(SuiteError, match=f"'params' may not set '{key}'"):
         load_suite(_write(tmp_path, text), cwd=tmp_path)
+
+
+def test_unused_var_note_tolerates_non_string_var_names(tmp_path):
+    text = VALID.replace("name: World", "name: World\n      1: x\n      extra: y")
+    suite = load_suite(_write(tmp_path, text), cwd=tmp_path)
+    assert suite.cases[0].vars["extra"] == "y"

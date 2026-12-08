@@ -70,6 +70,9 @@ feature set on `main`.
   non-numeric cost, a `cases` list) is reported as unreadable (exit 2). It used to end the run
   with "Unexpected error" (exit 1), or, for a `cases` list, report every case as new and hide
   every regression.
+- `--verbose` now prints the note for case vars that no template uses (`event=unused_vars`), as
+  the suite spec already described. A template edit that dropped a `{{var}}` used to go
+  unnoticed while the case kept passing without that input.
 
 ### Initial feature set
 

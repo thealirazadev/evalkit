@@ -522,3 +522,17 @@ def test_baseline_stored_line_keeps_square_brackets(project):
     result = project(["baseline", "--baseline", "out/[v1].json"])
     assert result.exit_code == 0
     assert "Baseline stored to out/[v1].json" in result.output
+
+
+def test_verbose_notes_vars_no_template_uses(project):
+    # docs/architecture.md promises a --verbose note for unused vars: often a template edit
+    # that dropped a {{var}}, which otherwise goes unnoticed because the template still renders.
+    project.write_suite(
+        PASSING_SUITE.replace("vars: {topic: refunds}", "vars: {topic: refunds, tpoic: x}")
+    )
+    result = project(["run", "--verbose"])
+    assert result.exit_code == 0
+    assert "event=unused_vars suite=demo case=ok vars=tpoic" in result.output
+
+    quiet = project(["run"])
+    assert "unused_vars" not in quiet.output

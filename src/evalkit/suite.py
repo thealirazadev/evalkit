@@ -8,6 +8,7 @@ call, so a bad suite fails fast with a one-line, file-named message (exit 2).
 from __future__ import annotations
 
 import glob as globlib
+import logging
 import os
 import re
 from collections.abc import Mapping, Sequence
@@ -19,6 +20,8 @@ import jsonschema
 import yaml
 
 from evalkit.errors import SuiteError
+
+logger = logging.getLogger("evalkit")
 
 KNOWN_ASSERTIONS = frozenset(
     {
@@ -372,8 +375,15 @@ def load_suite(path: Path, cwd: Path | None = None) -> Suite:
     )
 
     # Render every case now so an undefined {{variable}} fails validation before any call.
+    used = referenced_variables(prompt) | referenced_variables(system or "")
     for case in cases:
         render_case(suite, case)
+        unused = sorted(str(var) for var in case.vars if var not in used)
+        if unused:
+            # Often a template edit that dropped a {{var}}; not an error, so only --verbose says so.
+            logger.debug(
+                "event=unused_vars suite=%s case=%s vars=%s", name, case.name, ",".join(unused)
+            )
     return suite
 
 

@@ -323,7 +323,8 @@ Three assertions then check what the model decided to do, not just what it said:
 - `tool_not_called` - the model never called this tool (use it for tools that must stay off limits,
   such as refunds without approval).
 - `tool_args` - some call to this tool had arguments that contain `args` (a recursive subset match,
-  so extra arguments are fine).
+  so extra arguments are fine). Values compare as JSON: `true` does not match `1`, while `5`
+  matches `5.0`.
 
 ```yaml
 params:

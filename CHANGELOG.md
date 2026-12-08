@@ -73,6 +73,9 @@ feature set on `main`.
 - `--verbose` now prints the note for case vars that no template uses (`event=unused_vars`), as
   the suite spec already described. A template edit that dropped a `{{var}}` used to go
   unnoticed while the case kept passing without that input.
+- `contains`, `not_contains`, and `equals` refuse an unquoted `true`/`false`/`yes`/`no` or an empty
+  `value` at load. YAML read these as a boolean or null, so the assertion looked for `True` or
+  `None`; quote the value instead.
 
 ### Initial feature set
 

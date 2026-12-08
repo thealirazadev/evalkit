@@ -412,3 +412,21 @@ def test_unused_var_note_tolerates_non_string_var_names(tmp_path):
     text = VALID.replace("name: World", "name: World\n      1: x\n      extra: y")
     suite = load_suite(_write(tmp_path, text), cwd=tmp_path)
     assert suite.cases[0].vars["extra"] == "y"
+
+
+@pytest.mark.parametrize("atype", ["contains", "not_contains", "equals"])
+@pytest.mark.parametrize("raw", ["true", "no", "null", ""])
+def test_text_assertion_value_may_not_be_an_unquoted_bool_or_null(tmp_path, atype, raw):
+    # YAML reads `value: true` as a boolean and `value:` as null; str() then made the assertion
+    # look for "True" or "None", which a model answering "true" never contains.
+    text = VALID.replace(
+        "type: contains\n        value: Hi", f"type: {atype}\n        value: {raw}"
+    )
+    with pytest.raises(SuiteError, match=f"{atype} 'value' must be text or a number"):
+        load_suite(_write(tmp_path, text), cwd=tmp_path)
+
+
+def test_quoted_bool_and_numbers_are_fine_as_text_assertion_values(tmp_path):
+    text = VALID.replace("value: Hi", "value: 'true'\n      - type: equals\n        value: 42")
+    suite = load_suite(_write(tmp_path, text), cwd=tmp_path)
+    assert [a.value for a in suite.cases[0].assertions] == ["true", "42"]

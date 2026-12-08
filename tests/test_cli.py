@@ -492,3 +492,33 @@ def test_json_report_includes_baseline(project):
     report = _json.loads((project.tmp_path / "out.json").read_text(encoding="utf-8"))
     assert report["baseline"] is not None
     assert report["baseline"]["regressions"] == ["demo/ok"]
+
+
+def test_error_message_keeps_square_brackets(project):
+    # The error line used to go through rich markup, which ate "[a-z]" out of the pattern
+    # and showed the user a regex they never wrote.
+    project.write_suite(
+        PASSING_SUITE.replace(
+            "type: contains\n        value: reply", "type: regex\n        pattern: '[a-z]+('"
+        )
+    )
+    result = project(["run"])
+    assert result.exit_code == 2
+    assert "invalid regex '[a-z]+('" in result.output
+
+
+def test_error_message_with_a_closing_tag_lookalike_does_not_crash(project):
+    # "[/x]" in a message made rich raise MarkupError inside the error handler itself.
+    project.write_suite(
+        PASSING_SUITE.replace("name: ok", "name: '[/x]'").replace("{{topic}}", "{{missing}}")
+    )
+    result = project(["run"])
+    assert result.exit_code == 2
+    assert "case [/x]: undefined variable {{missing}}" in result.output
+
+
+def test_baseline_stored_line_keeps_square_brackets(project):
+    project.write_suite(PASSING_SUITE)
+    result = project(["baseline", "--baseline", "out/[v1].json"])
+    assert result.exit_code == 0
+    assert "Baseline stored to out/[v1].json" in result.output

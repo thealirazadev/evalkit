@@ -314,6 +314,10 @@ reason). The full mini-spec - templating rules, assertion fields, and N-sample s
 `samples` and `threshold` may also be declared at the suite level, where they become the default for
 every case; a case that sets its own value overrides the suite default.
 
+A bool var renders as `True`/`False` (Python style). For prompts that show values as JSON, add
+`bool_format: json` at the top of the suite to render bools as `true`/`false`; the default,
+`bool_format: python`, leaves existing prompts unchanged.
+
 ### Testing agents: tool-call assertions
 
 Put OpenAI-style tool definitions in the suite's `params` and evalkit sends them with every request.

@@ -430,3 +430,61 @@ def test_quoted_bool_and_numbers_are_fine_as_text_assertion_values(tmp_path):
     text = VALID.replace("value: Hi", "value: 'true'\n      - type: equals\n        value: 42")
     suite = load_suite(_write(tmp_path, text), cwd=tmp_path)
     assert [a.value for a in suite.cases[0].assertions] == ["true", "42"]
+
+
+BOOL_SUITE = """
+suite: flags
+{setting}prompt: |
+  Escalate: {{{{escalate}}}}, count: {{{{n}}}}
+cases:
+  - name: c
+    vars:
+      escalate: true
+      n: 2
+    assert:
+      - type: contains
+        value: ok
+"""
+
+
+def test_bools_render_python_style_by_default(tmp_path):
+    from evalkit.suite import render_case
+
+    suite = load_suite(_write(tmp_path, BOOL_SUITE.format(setting="")), cwd=tmp_path)
+    assert suite.bool_format == "python"
+    assert render_case(suite, suite.cases[0])[1] == "Escalate: True, count: 2\n"
+
+
+def test_bool_format_json_renders_lowercase(tmp_path):
+    from evalkit.suite import render_case
+
+    text = BOOL_SUITE.format(setting="bool_format: json\n")
+    suite = load_suite(_write(tmp_path, text), cwd=tmp_path)
+    assert suite.bool_format == "json"
+    assert render_case(suite, suite.cases[0])[1] == "Escalate: true, count: 2\n"
+
+
+def test_bool_format_python_is_accepted_explicitly(tmp_path):
+    suite = load_suite(
+        _write(tmp_path, BOOL_SUITE.format(setting="bool_format: python\n")), cwd=tmp_path
+    )
+    assert suite.bool_format == "python"
+
+
+@pytest.mark.parametrize("value", ["lower", "true", "[json]"])
+def test_bool_format_rejects_unknown_values(tmp_path, value):
+    text = BOOL_SUITE.format(setting=f"bool_format: {value}\n")
+    with pytest.raises(SuiteError) as exc:
+        load_suite(_write(tmp_path, text), cwd=tmp_path)
+    assert exc.value.message == ("Invalid suite s.yaml: 'bool_format' must be 'python' or 'json'")
+
+
+def test_render_template_json_bools_leave_other_values_alone():
+    out = render_template(
+        "{{a}} {{b}} {{c}} {{d}}",
+        {"a": False, "b": 1, "c": "True", "d": 1.5},
+        file="f",
+        case_name="c",
+        bool_format="json",
+    )
+    assert out == "false 1 True 1.5"

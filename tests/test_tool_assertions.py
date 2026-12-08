@@ -116,3 +116,23 @@ def test_arguments_of_another_type_are_kept_unparsed(raw: object) -> None:
 
     assert resp.tool_calls[0]["arguments"] == {"_unparsed": raw}
 
+
+@pytest.mark.parametrize(
+    ("expected", "actual", "passed"),
+    [
+        ({"confirm": True}, {"confirm": 1}, False),
+        ({"limit": 1}, {"limit": True}, False),
+        ({"flags": [True, False]}, {"flags": [1, 0]}, False),
+        ({"confirm": True}, {"confirm": True}, True),
+        ({"limit": 5}, {"limit": 5.0}, True),
+        ({"flags": [True, 2]}, {"flags": [True, 2]}, True),
+    ],
+)
+def test_tool_args_does_not_treat_booleans_as_numbers(
+    expected: dict[str, object], actual: dict[str, object], passed: bool
+) -> None:
+    # In Python True == 1, so {"confirm": true} matched a call that sent 1.
+    assertion = Assertion(type="tool_args", value="f", args=expected)
+    ok, _ = evaluate_assertion(assertion, "", [{"name": "f", "arguments": actual}])
+
+    assert ok is passed

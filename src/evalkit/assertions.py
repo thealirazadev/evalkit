@@ -123,13 +123,36 @@ def _called_names(tool_calls: ToolCalls) -> str:
     return ", ".join(str(call.get("name")) for call in tool_calls) or "none"
 
 
+def _same(expected: Any, actual: Any) -> bool:
+    """JSON equality: like ``==`` except that a boolean only equals a boolean.
+
+    Python treats ``True == 1`` and ``False == 0``, so plain ``==`` would let an expected
+    ``true`` match a call that sent ``1``. Lists and objects compare element by element.
+    """
+    if isinstance(expected, bool) or isinstance(actual, bool):
+        return type(expected) is type(actual) and expected == actual
+    if isinstance(expected, list):
+        return (
+            isinstance(actual, list)
+            and len(expected) == len(actual)
+            and all(_same(e, a) for e, a in zip(expected, actual, strict=True))
+        )
+    if isinstance(expected, dict):
+        return (
+            isinstance(actual, dict)
+            and expected.keys() == actual.keys()
+            and all(_same(value, actual[key]) for key, value in expected.items())
+        )
+    return bool(expected == actual)
+
+
 def _subset(expected: Any, actual: Any) -> bool:
     """True when every key in ``expected`` is in ``actual`` with a matching value (recursively)."""
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
             key in actual and _subset(value, actual[key]) for key, value in expected.items()
         )
-    return bool(expected == actual)
+    return _same(expected, actual)
 
 
 def _evaluate_tool_assertion(assertion: Assertion, tool_calls: ToolCalls) -> AssertionResult:

@@ -58,6 +58,8 @@ feature set on `main`.
   error handler.
 - A provider that sends tool-call arguments as a JSON object instead of a JSON string no longer
   ends the run with "Unexpected error"; the object is used as the arguments.
+- `tool_args` no longer treats booleans as numbers: an expected `true` used to match a call that
+  sent `1`, and `false` matched `0`.
 
 ### Initial feature set
 

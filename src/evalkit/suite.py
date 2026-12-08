@@ -49,6 +49,10 @@ VARIABLE_RE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 
 _SCALAR_TYPES = (str, int, float, bool)
 
+# How a bool var renders in a template. "python" (the default) keeps str() output, True/False,
+# so existing prompts and their cache entries stay byte-identical; "json" gives true/false.
+BOOL_FORMATS = ("python", "json")
+
 
 @dataclass(frozen=True)
 class Assertion:
@@ -87,6 +91,7 @@ class Suite:
     system_template: str | None
     prompt_template: str
     cases: tuple[Case, ...]
+    bool_format: str = "python"
 
 
 def case_key(suite_name: str, case_name: str) -> str:
@@ -206,7 +211,7 @@ def _parse_assertion(raw: Any, file: str, case_name: str) -> Assertion:
         if not isinstance(value, str | int | float) or isinstance(value, bool):
             raise SuiteError(
                 f"Invalid suite {file}: {where}: {atype} 'value' must be text or a number "
-                "(quote it, e.g. value: \"true\")"
+                '(quote it, e.g. value: "true")'
             )
         return Assertion(type=atype, value=str(value))
 
@@ -360,6 +365,10 @@ def load_suite(path: Path, cwd: Path | None = None) -> Suite:
                 f"evalkit builds it (use the suite's {RESERVED_PARAMS[reserved]} instead)"
             )
 
+    bool_format = data.get("bool_format", "python")
+    if not isinstance(bool_format, str) or bool_format not in BOOL_FORMATS:
+        raise SuiteError(f"Invalid suite {file}: 'bool_format' must be 'python' or 'json'")
+
     cases_raw = data.get("cases")
     if not isinstance(cases_raw, Sequence) or isinstance(cases_raw, str) or not cases_raw:
         raise SuiteError(f"Invalid suite {file}: 'cases' must be a non-empty list")
@@ -380,6 +389,7 @@ def load_suite(path: Path, cwd: Path | None = None) -> Suite:
         system_template=system,
         prompt_template=prompt,
         cases=cases,
+        bool_format=bool_format,
     )
 
     # Render every case now so an undefined {{variable}} fails validation before any call.
@@ -401,29 +411,39 @@ def referenced_variables(template: str) -> set[str]:
 
 
 def render_template(
-    template: str, variables: Mapping[str, Any], *, file: str, case_name: str
+    template: str,
+    variables: Mapping[str, Any],
+    *,
+    file: str,
+    case_name: str,
+    bool_format: str = "python",
 ) -> str:
     """Substitute {{name}} tokens from ``variables``; unknown names are a load-time error.
 
     Only ``{{name}}`` (optionally spaced) with an identifier-like name is a variable;
-    anything else is left verbatim. Values render with ``str()``.
+    anything else is left verbatim. Values render with ``str()``, except that a bool renders
+    as ``true``/``false`` when ``bool_format`` is ``"json"``.
     """
 
     def replace(match: re.Match[str]) -> str:
         name = match.group(1)
         if name not in variables:
             raise SuiteError(f"Suite {file}, case {case_name}: undefined variable {{{{{name}}}}}")
-        return str(variables[name])
+        value = variables[name]
+        if bool_format == "json" and isinstance(value, bool):
+            return "true" if value else "false"
+        return str(value)
 
     return VARIABLE_RE.sub(replace, template)
 
 
 def render_case(suite: Suite, case: Case) -> tuple[str | None, str]:
     """Render (system, prompt) for a case, raising on any undefined variable."""
+    options = {"file": suite.file, "case_name": case.name, "bool_format": suite.bool_format}
     system = (
-        render_template(suite.system_template, case.vars, file=suite.file, case_name=case.name)
+        render_template(suite.system_template, case.vars, **options)
         if suite.system_template is not None
         else None
     )
-    prompt = render_template(suite.prompt_template, case.vars, file=suite.file, case_name=case.name)
+    prompt = render_template(suite.prompt_template, case.vars, **options)
     return system, prompt

@@ -165,8 +165,11 @@ cases:
 - Every variable referenced in `system` or `prompt` must be defined in the case's `vars`, or the
   suite fails validation (exit 2) before any provider call. Unused vars are allowed (a `--verbose`
   note, not an error).
-- Var values must be scalars (string, number, bool); numbers and bools are rendered with `str()`.
-  Lists and mappings are a validation error in v1.
+- Var values must be scalars (string, number, bool); numbers and bools are rendered with `str()`,
+  so a bool renders as `True`/`False`. Set `bool_format: json` at the top of a suite to render
+  bools as `true`/`false` instead (the default, `bool_format: python`, keeps `True`/`False` so
+  existing prompts and their cache entries do not change). Lists and mappings are a validation
+  error in v1.
 
 ### Assertions
 

@@ -12,6 +12,8 @@ feature set on `main`.
 
 ### Added
 
+- Suite setting `bool_format: json` renders bool vars as `true`/`false` in templates. The default
+  (`python`) keeps `True`/`False`, so existing prompts and cache entries are unchanged.
 - `--verbose` logs each judge call with its model, cache state, and cost (`event=judge`).
 - CI on Linux, macOS, and Windows with Python 3.12 and 3.13; coverage gate at 90 percent.
 - The full manual checklist was run against a real provider (a small model under test, a larger

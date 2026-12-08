@@ -210,3 +210,19 @@ def test_baseline_section_clean_shows_none():
     }
     out = _render(_run([_case("ok", "pass")], _totals()), baseline=baseline, diff=diff)
     assert "regressions: none" in out
+
+
+def test_control_sequences_from_model_output_are_not_sent_to_the_terminal():
+    # Judge reasons and provider error messages are model or server output. An escape
+    # sequence in them could clear the screen, retitle the window, or forge a "pass" line in
+    # the developer's terminal or CI log, so control characters are dropped before printing.
+    hostile = "bad\x1b[2J\x1b]0;title\x07 \x9b31mred\rpass"
+    cases = [
+        _case("judged", "fail", failures=[Failure("judge", f"judge: {hostile}")]),
+        _case("broken", "error", error=f"provider: 500: {hostile}"),
+    ]
+    out = _render(_run(cases, _totals(cases=2, passed=0, failed=1, errors=1)))
+    for char in ("\x1b", "\x07", "\x9b", "\r"):
+        assert char not in out
+    assert "judge: bad[2J]0;title 31mredpass" in out
+    assert "provider: 500: bad[2J]0;title 31mredpass" in out

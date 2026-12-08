@@ -93,7 +93,39 @@ def load_baseline(path: str) -> dict[str, Any] | None:
         raise BaselineError(unreadable) from exc
     if not isinstance(data, dict) or data.get("version") != BASELINE_VERSION:
         raise BaselineError(unreadable)
+    if not _well_formed(data):
+        raise BaselineError(unreadable)
     return data
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _well_formed(data: dict[str, Any]) -> bool:
+    """True when every field the diff reads has the type the diff expects.
+
+    A hand-edited or merge-damaged file can be valid JSON of the right version yet hold, say,
+    a string where a case entry belongs. Reading it anyway either crashes the diff mid-report
+    or, for a non-mapping ``cases``, reports every case as new and so hides every regression.
+    """
+    cases = data.get("cases", {})
+    if not isinstance(cases, dict):
+        return False
+    for entry in cases.values():
+        if not isinstance(entry, dict) or not isinstance(entry.get("status"), str):
+            return False
+        cost = entry.get("cost_usd")
+        if cost is not None and not _is_number(cost):
+            return False
+        if "latency_ms" in entry and not _is_number(entry["latency_ms"]):
+            return False
+    totals = data.get("totals", {})
+    if not isinstance(totals, dict):
+        return False
+    return all(
+        _is_number(totals[field]) for field in ("cost_usd", "mean_latency_ms") if field in totals
+    )
 
 
 def _scoped_totals(base_cases: dict[str, Any], keys: list[str]) -> tuple[float, float]:

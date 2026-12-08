@@ -189,3 +189,33 @@ def test_unfiltered_diff_uses_stored_totals():
     assert diff["filter"] is None
     assert diff["baseline_cost_usd"] == 0.25
     assert diff["baseline_mean_latency_ms"] == 700.0
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"cases": ["demo/ok"]},
+        {"cases": {"demo/ok": "pass"}},
+        {"cases": {"demo/ok": {"status": 1}}},
+        {"cases": {"demo/ok": {"status": "pass", "cost_usd": "cheap"}}},
+        {"cases": {"demo/ok": {"status": "pass", "latency_ms": True}}},
+        {"cases": {}, "totals": []},
+        {"cases": {}, "totals": {"cost_usd": "0.1"}},
+    ],
+)
+def test_baseline_with_a_malformed_body_raises(tmp_path, body):
+    # A hand-edited or merge-damaged baseline used to crash the diff with "Unexpected error"
+    # (exit 1, read by CI as failing cases), or with a non-mapping "cases" report every case
+    # as new and hide every regression.
+    path = tmp_path / "b.json"
+    path.write_text(json.dumps({"version": BASELINE_VERSION, **body}), encoding="utf-8")
+    with pytest.raises(BaselineError) as exc:
+        load_baseline(str(path))
+    assert exc.value.exit_code == 2
+
+
+def test_baseline_written_by_evalkit_still_loads(tmp_path):
+    path = tmp_path / "b.json"
+    run = _run([_case("ok", "pass"), _case("bad", "fail", cost=None)], cost=0.01)
+    write_baseline(run, _config(), str(path))
+    assert load_baseline(str(path))["cases"]["demo/bad"]["cost_usd"] is None

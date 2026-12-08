@@ -66,6 +66,10 @@ feature set on `main`.
 - A suite whose `params` set `model` or `messages` is rejected at load. Those keys used to
   replace the request's own fields, so the provider answered a different model or prompt than the
   one reported, cached, and priced.
+- A baseline file that is valid JSON but malformed (a case entry that is not an object, a
+  non-numeric cost, a `cases` list) is reported as unreadable (exit 2). It used to end the run
+  with "Unexpected error" (exit 1), or, for a `cases` list, report every case as new and hide
+  every regression.
 
 ### Initial feature set
 

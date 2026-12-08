@@ -60,6 +60,9 @@ feature set on `main`.
   ends the run with "Unexpected error"; the object is used as the arguments.
 - `tool_args` no longer treats booleans as numbers: an expected `true` used to match a call that
   sent `1`, and `false` matched `0`.
+- The terminal report drops control characters from judge reasons and provider error messages,
+  so an escape sequence in model output can no longer clear the screen or rewrite lines in a
+  terminal or CI log.
 
 ### Initial feature set
 

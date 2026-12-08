@@ -7,6 +7,7 @@ signal: statuses are words (``pass``/``FAIL``/``ERROR``), warnings are prefixed
 
 from __future__ import annotations
 
+import re
 from types import TracebackType
 from typing import Any
 
@@ -22,6 +23,21 @@ _STATUS = {
     "error": ("ERROR", "red"),
     "skipped": ("skip", "yellow"),
 }
+
+
+# C0 and C1 control characters except tab and newline. ESC (0x1b) and CSI (0x9b) start
+# terminal escape sequences; rich strips only a few controls (BEL, BS, VT, FF, CR) itself.
+_CONTROL_CHARS = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _plain(text: str) -> str:
+    """Drop control characters from text that came from a model or a provider.
+
+    Judge reasons and provider error messages are printed to a terminal or CI log; an escape
+    sequence in them could clear the screen, retitle the window, or redraw a line to read
+    "pass". The HTML and JUnit reports already drop these characters for the same reason.
+    """
+    return _CONTROL_CHARS.sub("", text)
 
 
 def _fmt_latency(ms: int) -> str:
@@ -47,7 +63,7 @@ def _case_line(case: CaseResult, name_width: int, ratio_width: int) -> Text:
     line.append(f"{case.name:<{name_width}}")
     if case.status in ("error", "skipped"):
         line.append("  ")
-        line.append(case.error or case.status, style=style)
+        line.append(_plain(case.error or case.status), style=style)
         return line
     if ratio_width:
         line.append("  ")
@@ -68,7 +84,8 @@ def _print_suite(console: Console, name: str, file: str, cases: list[CaseResult]
         console.print(_case_line(case, name_width, ratio_width), soft_wrap=True)
         for failure in case.failures:
             suffix = f" (sample {failure.sample})" if case.samples > 1 else ""
-            console.print(Text(f"        {failure.message}{suffix}", style="dim"), soft_wrap=True)
+            message = _plain(failure.message)
+            console.print(Text(f"        {message}{suffix}", style="dim"), soft_wrap=True)
     console.print()
 
 

@@ -14,7 +14,8 @@ feature set on `main`.
 
 - `--verbose` logs each judge call with its model, cache state, and cost (`event=judge`).
 - CI on Linux, macOS, and Windows with Python 3.12 and 3.13; coverage gate at 90 percent.
-- The full manual checklist was run against a real model (Claude Haiku, Sonnet as judge).
+- The full manual checklist was run against a real provider (a small model under test, a larger
+  one as judge).
 
 ### Changed
 

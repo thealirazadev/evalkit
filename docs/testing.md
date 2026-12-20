@@ -24,6 +24,8 @@ Per-module coverage:
 - `test_assertions.py` - pass and fail for all seven deterministic types, exact failure-message
   text, edge cases: empty response, whitespace-only response for `equals`/`json_valid`, unicode,
   `max_length` boundary (len == value passes).
+- `test_tool_assertions.py` - `tool_called`, `tool_not_called`, and `tool_args` (subset match,
+  booleans never equal numbers), plus tool-call arguments sent as a string or an object.
 - `test_judge.py` - verdict parsing (clean JSON, JSON with surrounding text, retry on garbage,
   error after second failure); judge model resolution order; reason propagated to the result.
 - `test_provider.py` - request shape; 401/403 → `ProviderError` exit 2; 429/5xx/timeout retry

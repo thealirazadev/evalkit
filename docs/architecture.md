@@ -61,10 +61,10 @@ evalkit/
     evalkit/
       __init__.py           __version__ defined here
       __main__.py           enables `python -m evalkit`
-      cli.py                click group with run/baseline subcommands; top-level error handling
+      cli.py                click group with run/baseline/cache clear; top-level error handling
       config.py             Config frozen dataclass; evalkit.yaml + env + flag resolution
       suite.py              suite discovery, YAML load, validation, {{variable}} rendering
-      assertions.py         the seven deterministic assertion implementations
+      assertions.py         the ten deterministic assertions (text, JSON, tool calls)
       judge.py              judge prompt build, verdict parsing, judge-model resolution
       provider.py           httpx wrapper: one chat call, retries, error mapping, usage capture
       cache.py              disk cache under .evalkit/cache/: key hash, read, write
@@ -74,6 +74,7 @@ evalkit/
       report_terminal.py    rich output: per-suite tables, summary block, baseline section
       report_json.py        JSON report writer (schema below)
       report_junit.py       JUnit XML writer (stdlib xml.etree)
+      report_html.py        self-contained HTML report writer
       errors.py             EvalkitError hierarchy carrying (message, exit_code, detail)
       logging_setup.py      stderr logging; quiet/verbose levels; structured fields
   tests/
@@ -84,13 +85,18 @@ evalkit/
     test_config.py
     test_suite.py
     test_assertions.py
+    test_tool_assertions.py
     test_judge.py
     test_provider.py
     test_cache.py
     test_runner.py
     test_cost.py
+    test_cost_budget.py
     test_baseline.py
+    test_baseline_significance.py
     test_reports.py
+    test_report_terminal.py
+    test_report_html.py
     test_cli.py             end-to-end via click CliRunner, provider mocked
 ```
 

@@ -55,6 +55,15 @@ def test_usage_captured(transport_factory):
     assert resp.latency_ms >= 0
 
 
+def test_negative_usage_is_unknown(transport_factory):
+    client, _ = _client(
+        transport_factory,
+        lambda req, n: chat_response("x", prompt_tokens=-1, completion_tokens=-5),
+    )
+    resp = complete_chat(client, "m", [{"role": "user", "content": "hi"}], {})
+    assert (resp.prompt_tokens, resp.completion_tokens) == (None, None)
+
+
 def test_missing_usage_tolerated(transport_factory):
     client, _ = _client(transport_factory, lambda req, n: chat_response("x", include_usage=False))
     resp = complete_chat(client, "m", [{"role": "user", "content": "hi"}], {})

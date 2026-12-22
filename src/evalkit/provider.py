@@ -105,7 +105,14 @@ def build_client(
 
 
 def _int_or_none(value: object) -> int | None:
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
+    """A token count, or None when it is not a non-negative integer.
+
+    A negative count would price the call below zero, and the cache refuses to read one
+    back, so every rerun of that case would miss the cache and pay the provider again.
+    """
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
 
 
 def _parse_success(resp: httpx.Response, latency_ms: int) -> ProviderResponse:

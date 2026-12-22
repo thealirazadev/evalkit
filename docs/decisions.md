@@ -31,6 +31,8 @@ and baseline cost deltas. Cache savings show up in the cache-hit count and wall 
 A case with `samples: k` passes when `round(passed / k, 2) >= threshold`. Rounding the ratio lets a
 two-decimal threshold mean what it says: 2 of 3 (0.6667) meets `threshold: 0.67`. The threshold is
 compared unrounded, because rounding both sides let a stricter bar such as 0.674 be met by 2 of 3.
+A threshold of 1.0 is the exception: it means every sample, so with 201 or more samples a single
+failure (a ratio that rounds up to 1.00) does not meet it.
 
 ## 5. A broken judge is an error, not a failing prompt
 

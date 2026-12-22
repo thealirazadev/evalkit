@@ -37,6 +37,8 @@ feature set on `main`.
 
 ### Fixed
 
+- `threshold: 1.0` requires every sample to pass. With 201 or more samples, one failure used to
+  round up to a 1.00 pass ratio and meet it.
 - `evalkit run` reads the baseline before the first provider call, so a corrupt baseline exits
   2 without spending anything (it used to fail only after the whole run).
 - A run filtered with `-k` no longer reports every baseline case outside the filter as removed,

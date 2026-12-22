@@ -283,6 +283,8 @@ def test_meets_threshold_rounding():
     # genuinely below it. Rounding the threshold to 0.67 would be a false pass.
     assert _meets_threshold(2, 3, 0.674) is False
     assert _meets_threshold(2, 3, 0.671) is False
+    # 250/251 rounds to 1.0, but a 1.0 threshold means every sample must pass.
+    assert _meets_threshold(250, 251, 1.0) is False
     # A ratio below the bar still fails.
     assert _meets_threshold(1, 3, 0.67) is False
 

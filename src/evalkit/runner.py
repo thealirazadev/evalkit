@@ -430,8 +430,11 @@ def _meets_threshold(passed: int, samples: int, threshold: float) -> bool:
     The fraction is rounded to two decimals so a threshold written to two decimals is met
     by its intended ratio (2/3 = 0.6667 rounds to 0.67, meeting ``threshold: 0.67``). The
     threshold itself is compared unrounded: rounding it too would let a stricter bar like
-    0.674 be met by 0.6667 (both round to 0.67), a false pass.
+    0.674 be met by 0.6667 (both round to 0.67), a false pass. A threshold of 1.0 means
+    every sample, so it is never met by a ratio that only rounds up to 1 (250/251).
     """
+    if threshold >= 1:
+        return passed == samples
     return round(passed / samples, 2) >= threshold
 
 

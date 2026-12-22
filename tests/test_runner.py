@@ -4,6 +4,7 @@ import json
 import time
 from dataclasses import replace
 
+import httpx
 from conftest import chat_response
 
 from evalkit.config import Config
@@ -381,3 +382,23 @@ cases:
         [_suite(tmp_path, passing, "p.yaml")], make_config(), client, tmp_path / "c2"
     )
     assert exit_code(result2) == 0
+
+
+def test_a_lone_surrogate_in_the_response_is_replaced_not_a_crash(tmp_path, transport_factory):
+    # A JSON \ud83d escape is half of an emoji's surrogate pair; json decodes it to a str
+    # that cannot be written as UTF-8, which used to end the run at the cache write.
+    body = (
+        '{"choices": [{"message": {"content": "reply \\ud83d", "tool_calls": [{"function":'
+        ' {"name": "f", "arguments": "{\\"q\\": \\"\\\\ud83d\\"}"}}]}}],'
+        ' "usage": {"prompt_tokens": 1, "completion_tokens": 1}}'
+    )
+    client, rec = _client(transport_factory, lambda req, n: httpx.Response(200, text=body))
+    suite = _suite(tmp_path)
+    result = run_suites([suite], make_config(), client, tmp_path / "cache")
+    good = result.suites[0].cases[0]
+    assert good.status == "pass"
+    assert good.response_excerpt == "reply \ufffd"
+
+    again = run_suites([suite], make_config(), client, tmp_path / "cache")
+    assert again.suites[0].cases[0].cached
+    assert len(rec.requests) == 2  # the second run was served from the cache

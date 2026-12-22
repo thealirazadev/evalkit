@@ -37,6 +37,11 @@ feature set on `main`.
 
 ### Fixed
 
+- A provider response holding half of a surrogate pair (a JSON `\ud83d` escape with its partner
+  cut off) has it replaced with U+FFFD. It used to crash the run when the response was cached
+  or reported, since such text cannot be written as UTF-8.
+- A negative token count from the provider is treated as unknown usage instead of pricing the
+  call below zero and making its cache entry unreadable.
 - A response nested thousands of levels deep (a model stuck repeating `[`) fails its `json_valid`
   or `json_schema` assertion. It used to raise `RecursionError` and end the whole run; a provider
   body or judge reply nested that deep is now a malformed response or an unparseable verdict.

@@ -166,7 +166,7 @@ def write_cache(cache_root: Path, key: str, entry: CacheEntry) -> None:
             handle.write(json.dumps(asdict(entry), ensure_ascii=False))
         os.replace(tmp, path)
         tmp = None
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:  # UnicodeError: text that cannot be UTF-8
         logger.debug("cache write failed key=%s error=%s", key, exc)
     finally:
         if tmp is not None:

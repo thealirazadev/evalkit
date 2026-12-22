@@ -11,6 +11,7 @@ import ipaddress
 import json
 import logging
 import random
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -115,6 +116,23 @@ def _int_or_none(value: object) -> int | None:
     return None
 
 
+# A JSON body can spell half of a surrogate pair ("\\ud83d" with its partner cut off). Python
+# decodes it to a lone surrogate, which cannot be encoded as UTF-8, so the cache write, the
+# reports, and the terminal would all fail on it; it is replaced the way a decoder would.
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _clean(value: Any) -> Any:
+    """``value`` with every lone surrogate in its strings (keys too) replaced by U+FFFD."""
+    if isinstance(value, str):
+        return _LONE_SURROGATE.sub("\ufffd", value)
+    if isinstance(value, list):
+        return [_clean(item) for item in value]
+    if isinstance(value, dict):
+        return {_clean(key): _clean(item) for key, item in value.items()}
+    return value
+
+
 def _parse_success(resp: httpx.Response, latency_ms: int) -> ProviderResponse:
     try:
         data = resp.json()
@@ -134,11 +152,11 @@ def _parse_success(resp: httpx.Response, latency_ms: int) -> ProviderResponse:
     if not isinstance(usage, dict):
         usage = {}
     return ProviderResponse(
-        text=text,
+        text=_clean(text),
         prompt_tokens=_int_or_none(usage.get("prompt_tokens")),
         completion_tokens=_int_or_none(usage.get("completion_tokens")),
         latency_ms=latency_ms,
-        tool_calls=tool_calls,
+        tool_calls=tuple(_clean(call) for call in tool_calls),
     )
 
 

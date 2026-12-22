@@ -45,7 +45,8 @@ exit code: 2 if any case errored or config/provider failed
 ```
 
 `evalkit baseline` runs the same pipeline, then writes `.evalkit/baseline.json` - but only when
-every case passed; otherwise it refuses (exit 1) and writes nothing.
+every case passed; otherwise it refuses (exit 1, or 2 when a case errored) and writes nothing.
+`--allow-failures` stores a run with failing cases; errored cases always block.
 
 ## Proposed folder / file tree
 
@@ -313,9 +314,10 @@ with the repo, which is why `.gitignore` covers `.evalkit/cache/` and not the wh
 }
 ```
 
-On every `evalkit run`, if the baseline file exists it is loaded and the report gains a baseline
-section: regressions (baseline pass, now fail), fixed (baseline fail, now pass - reachable only if
-a future flag permits storing failing baselines), new and removed case keys, and total cost / mean
+On every `evalkit run`, if the baseline file exists it is loaded (before the first provider call,
+so a corrupt file fails the run without spending anything) and the report gains a baseline
+section: regressions (baseline pass, now fail), fixed (baseline fail, now pass - reachable when the
+baseline was stored with `--allow-failures`), new and removed case keys, and total cost / mean
 latency deltas. The diff never changes the exit code by itself; a regressed case is already a
 failure.
 

@@ -37,6 +37,9 @@ feature set on `main`.
 
 ### Fixed
 
+- A response nested thousands of levels deep (a model stuck repeating `[`) fails its `json_valid`
+  or `json_schema` assertion. It used to raise `RecursionError` and end the whole run; a provider
+  body or judge reply nested that deep is now a malformed response or an unparseable verdict.
 - `threshold: 1.0` requires every sample to pass. With 201 or more samples, one failure used to
   round up to a 1.00 pass ratio and meet it.
 - `evalkit run` reads the baseline before the first provider call, so a corrupt baseline exits

@@ -415,3 +415,8 @@ def test_an_errored_case_with_unpriced_spend_marks_the_cost_partial(tmp_path, tr
     assert result.suites[0].cases[0].status == "error"
     assert result.totals.cost_known is False
     assert result.totals.partial_reason == "no pricing for example-judge-1"
+
+
+def test_parse_deeply_nested_judge_output_is_unparseable():
+    assert parse_verdict("[" * 100_000 + '{"pass": true}') is not None
+    assert parse_verdict('{"pass": true, "x": ' + "[" * 100_000) is None

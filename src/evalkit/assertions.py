@@ -80,6 +80,12 @@ def _regex(assertion: Assertion, response: str) -> AssertionResult:
     return False, f"regex: /{assertion.pattern}/ did not match response"
 
 
+# A model stuck in a loop can emit thousands of "[" in a row. json and jsonschema raise
+# RecursionError on that, which is not a ValueError and would end the whole run, so it fails
+# just this assertion instead.
+_TOO_DEEP = "response JSON is nested too deeply to check"
+
+
 @_register("json_valid")
 def _json_valid(assertion: Assertion, response: str) -> AssertionResult:
     text = _maybe_extract_fenced(assertion, response)
@@ -87,6 +93,8 @@ def _json_valid(assertion: Assertion, response: str) -> AssertionResult:
         json.loads(text)
     except (ValueError, TypeError):
         return False, "json_valid: response is not valid JSON"
+    except RecursionError:
+        return False, f"json_valid: {_TOO_DEEP}"
     return True, None
 
 
@@ -97,8 +105,13 @@ def _json_schema(assertion: Assertion, response: str) -> AssertionResult:
         instance = json.loads(text)
     except (ValueError, TypeError):
         return False, "json_schema: response is not valid JSON"
+    except RecursionError:
+        return False, f"json_schema: {_TOO_DEEP}"
     validator = jsonschema.Draft202012Validator(assertion.schema)
-    error = next(iter(validator.iter_errors(instance)), None)
+    try:
+        error = next(iter(validator.iter_errors(instance)), None)
+    except RecursionError:
+        return False, f"json_schema: {_TOO_DEEP}"
     if error is None:
         return True, None
     return False, f"json_schema: {error.message}"

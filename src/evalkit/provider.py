@@ -111,7 +111,7 @@ def _int_or_none(value: object) -> int | None:
 def _parse_success(resp: httpx.Response, latency_ms: int) -> ProviderResponse:
     try:
         data = resp.json()
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:  # RecursionError: nesting too deep to decode
         raise ProviderCallError("malformed provider response") from exc
     try:
         message = data["choices"][0]["message"]
@@ -158,7 +158,7 @@ def _parse_arguments(function: dict[str, Any]) -> Any:
     if isinstance(raw, str):
         try:
             return json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             pass
     return {"_unparsed": raw}
 

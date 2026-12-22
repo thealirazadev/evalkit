@@ -76,6 +76,23 @@ def test_malformed_body_is_call_error(transport_factory):
     assert "malformed" in exc.value.reason
 
 
+def test_deeply_nested_body_is_call_error(transport_factory):
+    deep = httpx.Response(200, text='{"choices": ' + "[" * 100_000)
+    client, _ = _client(transport_factory, lambda req, n: deep)
+    with pytest.raises(ProviderCallError) as exc:
+        complete_chat(client, "m", [{"role": "user", "content": "hi"}], {})
+    assert "malformed" in exc.value.reason
+
+
+def test_deeply_nested_tool_arguments_are_kept_unparsed(transport_factory):
+    arguments = "[" * 100_000
+    call = {"type": "function", "function": {"name": "f", "arguments": arguments}}
+    body = {"choices": [{"message": {"content": None, "tool_calls": [call]}}]}
+    client, _ = _client(transport_factory, lambda req, n: httpx.Response(200, json=body))
+    resp = complete_chat(client, "m", [{"role": "user", "content": "hi"}], {})
+    assert resp.tool_calls == ({"name": "f", "arguments": {"_unparsed": arguments}},)
+
+
 def test_auth_failure_aborts(transport_factory):
     client, rec = _client(transport_factory, lambda req, n: httpx.Response(401))
     with pytest.raises(ProviderError) as exc:

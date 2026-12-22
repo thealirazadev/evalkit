@@ -162,3 +162,25 @@ def test_unknown_type_raises():
 
     with pytest.raises(ValueError):
         evaluate_assertion(Assertion(type="judge", rubric="x"), "resp")
+
+
+DEEP = "[" * 100_000 + "]" * 100_000
+
+
+def test_json_valid_fails_deeply_nested_output_instead_of_crashing():
+    assert evaluate_assertion(Assertion(type="json_valid"), DEEP) == (
+        False,
+        "json_valid: response JSON is nested too deeply to check",
+    )
+
+
+def test_json_schema_fails_deeply_nested_output_instead_of_crashing():
+    deep = Assertion(type="json_schema", schema=SCHEMA)
+    assert evaluate_assertion(deep, DEEP) == (
+        False,
+        "json_schema: response JSON is nested too deeply to check",
+    )
+    # Decodable, but deep enough that validating every level runs out of stack.
+    recursive = Assertion(type="json_schema", schema={"type": "array", "items": {"$ref": "#"}})
+    passed, message = evaluate_assertion(recursive, "[" * 900 + "]" * 900)
+    assert (passed, message) == (False, "json_schema: response JSON is nested too deeply to check")

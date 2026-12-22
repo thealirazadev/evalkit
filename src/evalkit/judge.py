@@ -98,7 +98,7 @@ def _verdict_objects(text: str) -> list[dict[str, object]]:
     while index != -1:
         try:
             value, end = decoder.raw_decode(text, index)
-        except ValueError:
+        except (ValueError, RecursionError):  # deep nesting is no verdict either
             index = text.find("{", index + 1)
             continue
         if isinstance(value, dict) and isinstance(value.get("pass"), bool):

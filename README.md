@@ -257,8 +257,8 @@ its assertion (or judge) message and a response excerpt:
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
-<testsuites tests="3" failures="2" errors="0" time="0.007">
-  <testsuite name="demo" tests="3" failures="2" errors="0" time="0.000">
+<testsuites tests="3" failures="2" errors="0" skipped="0" time="0.007">
+  <testsuite name="demo" tests="3" failures="2" errors="0" skipped="0" time="0.000">
     <testcase classname="demo" name="refund-request" time="0.000" />
     <testcase classname="demo" name="order-status" time="0.000">
       <failure message="contains: &quot;escalate&quot; not found in response">contains: "escalate" not found in response

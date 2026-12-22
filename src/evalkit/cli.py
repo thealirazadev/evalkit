@@ -196,9 +196,10 @@ def _run_impl(
     _require_provider(config)
     if fail_on_cost is not None:
         _check_budget(config, loaded, fail_on_cost)
+    # Read before the run, so a corrupt baseline fails before any provider call is paid for.
+    baseline = load_baseline(baseline_path)
     result, console = _execute(config, loaded, cwd, quiet=quiet, budget_usd=fail_on_cost)
 
-    baseline = load_baseline(baseline_path)
     diff = diff_against_baseline(baseline, result, baseline_path, pattern) if baseline else None
     render_report(console, result, baseline=baseline, diff=diff, quiet=quiet)
     if json_path:

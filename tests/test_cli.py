@@ -144,6 +144,16 @@ def test_undefined_variable_exits_2_without_calls(project):
     assert project.state["rec"].call_count == 0
 
 
+def test_corrupt_baseline_exits_2_without_calls(project):
+    project.write_suite(PASSING_SUITE)
+    (project.tmp_path / ".evalkit").mkdir()
+    (project.tmp_path / ".evalkit" / "baseline.json").write_text("{ not json", encoding="utf-8")
+    result = project(["run"])
+    assert result.exit_code == 2
+    assert "run 'evalkit baseline' to recreate" in result.output
+    assert project.state["rec"].call_count == 0
+
+
 def test_no_suites_found_exits_2(project):
     # evals/ exists but is empty.
     result = project(["run"])

@@ -37,6 +37,8 @@ feature set on `main`.
 
 ### Fixed
 
+- `evalkit run` reads the baseline before the first provider call, so a corrupt baseline exits
+  2 without spending anything (it used to fail only after the whole run).
 - A run filtered with `-k` no longer reports every baseline case outside the filter as removed,
   and its cost and latency deltas compare against the matching baseline cases rather than the
   whole stored run. The JSON diff gains `filter`, `baseline_cost_usd`, and
